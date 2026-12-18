@@ -1,77 +1,41 @@
--- Set <space> as the leader key
--- See `:help mapleader`
---  NOTE: Must happen before plugins are loaded (otherwise wrong leader will be used)
-vim.g.mapleader = ' '
-vim.g.maplocalleader = ' '
+assert(vim.g.mapleader == ' ', 'set vim.g.mapleader in init.lua before requiring config.options')
 
--- [[ Setting options ]]
--- See `:help vim.opt`
--- NOTE: You can change these options as you wish!
---  For more options, you can see `:help option-list`
+local o = vim.o
 
--- Make line numbers default
-vim.opt.number = true
--- You can also add relative line numbers, for help with jumping.
---  Experiment for yourself to see if you like it!
--- vim.opt.relativenumber = true
-
--- Enable mouse mode, can be useful for resizing splits for example!
-vim.opt.mouse = 'a'
-
--- Don't show the mode, since it's already in status line
-vim.opt.showmode = false
-
--- Sync clipboard between OS and Neovim.
---  Remove this option if you want your OS clipboard to remain independent.
---  See `:help 'clipboard'`
-vim.opt.clipboard = 'unnamedplus'
-
--- Enable break indent
-vim.opt.breakindent = true
-
--- Save undo history
-vim.opt.undofile = true
-
--- Case-insensitive searching UNLESS \C or capital in search
-vim.opt.ignorecase = true
-vim.opt.smartcase = true
-
--- Keep signcolumn on by default
-vim.opt.signcolumn = 'yes'
-
--- Decrease update time
-vim.opt.updatetime = 250
-vim.opt.timeoutlen = 300
-
--- Configure how new splits should be opened
-vim.opt.splitright = true
-vim.opt.splitbelow = true
-
--- Sets how neovim will display certain whitespace in the editor.
---  See `:help 'list'`
---  and `:help 'listchars'`
-vim.opt.list = true
+o.number = true
+o.mouse = 'a'
+o.showmode = false
+o.clipboard = 'unnamedplus'
+o.breakindent = true
+o.undofile = true
+o.ignorecase = true
+o.smartcase = true
+o.signcolumn = 'yes'
+o.updatetime = 250
+o.timeoutlen = 300
+o.splitright = true
+o.splitbelow = true
+o.list = true
 vim.opt.listchars = { tab = '» ', trail = '·', nbsp = '␣' }
+o.inccommand = 'split'
+o.cursorline = true
+o.scrolloff = 10
+o.tabstop = 4
+o.shiftwidth = 4
+o.laststatus = 3
+o.cmdheight = 1
 
--- Preview substitutions live, as you type!
-vim.opt.inccommand = 'split'
+o.winborder = 'rounded'
+o.exrc = true
+o.sessionoptions = 'buffers,curdir,folds,globals,help,tabpages,winsize'
+o.autocomplete = true
+o.complete = 'o,.,w,b'
+o.completeopt = 'menuone,noselect,popup,fuzzy'
+o.autoread = true
+o.foldlevelstart = 99
 
--- Show which line your cursor is on
-vim.opt.cursorline = true
-
--- Minimal number of screen lines to keep above and below the cursor.
-vim.opt.scrolloff = 10
-
--- Set tab size
-vim.opt.tabstop = 4
-vim.opt.shiftwidth = 4
-vim.opt.laststatus = 3
-vim.opt.cmdheight = 1
-
-vim.opt.termguicolors = true
-
--- [[ Basic Keymaps ]]
---  See `:help vim.keymap.set()`
-
--- Set highlight on search, but clear on pressing <Esc> in normal mode
-vim.opt.hlsearch = true
+vim.diagnostic.config {
+  severity_sort = true,
+  virtual_text = { current_line = true },
+  float = { source = true },
+}

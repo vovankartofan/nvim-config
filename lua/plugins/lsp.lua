@@ -1,164 +1,106 @@
-return {
-  {
-    'neovim/nvim-lspconfig',
-    event = { 'BufReadPost' },
-    cmd = { 'LspInfo', 'LspInstall', 'LspUninstall', 'Mason' },
-    dependencies = {
-      'nvim-lua/plenary.nvim',
-      -- Plugin and UI to automatically install LSPs to stdpath
-      'williamboman/mason.nvim',
-      'williamboman/mason-lspconfig.nvim',
+require('mason').setup()
+require 'config.tools'
 
-      'hrsh7th/cmp-nvim-lsp',
-
-      -- Install neodev for better nvim configuration and plugin authoring via lsp configurations
-      'folke/neodev.nvim',
-      'zbirenbaum/copilot-cmp',
-      'SmiteshP/nvim-navic',
-
-      -- Progress/Status update for LSP
-      { 'j-hui/fidget.nvim', tag = 'legacy' },
-    },
-    config = function()
-      -- Use neodev to configure lua_ls in nvim directories - must load before lspconfig
-      require('neodev').setup()
-
-      -- Setup mason so it can manage 3rd party LSP servers
-      require('mason').setup {
-        ui = {
-          border = 'rounded',
-        },
-      }
-
-      -- Configure mason to auto install servers
-      require('mason-lspconfig').setup {
-        automatic_installation = { exclude = { 'ocamllsp', 'gleam' } },
-      }
-
-      local copilot_cmp = require 'copilot_cmp'
-      copilot_cmp.setup()
-
-      local navic = require 'nvim-navic'
-      navic.setup {}
-      -- Override tsserver diagnostics to filter out specific messages
-      local messages_to_filter = {
-        'This may be converted to an async function.',
-        "'_Assertion' is declared but never used.",
-        "'__Assertion' is declared but never used.",
-        "The signature '(data: string): string' of 'atob' is deprecated.",
-        "The signature '(data: string): string' of 'btoa' is deprecated.",
-      }
-
-      local function tsserver_on_publish_diagnostics_override(_, result, ctx, config)
-        local filtered_diagnostics = {}
-
-        for _, diagnostic in ipairs(result.diagnostics) do
-          local found = false
-          for _, message in ipairs(messages_to_filter) do
-            if diagnostic.message == message then
-              found = true
-              break
-            end
-          end
-          if not found then
-            table.insert(filtered_diagnostics, diagnostic)
-          end
-        end
-
-        result.diagnostics = filtered_diagnostics
-
-        vim.lsp.diagnostic.on_publish_diagnostics(_, result, ctx, config)
+vim.lsp.config('lua_ls', {
+  on_init = function(client)
+    if client.workspace_folders then
+      local path = client.workspace_folders[1].name
+      if path ~= vim.fn.stdpath 'config' and (vim.uv.fs_stat(path .. '/.luarc.json') or vim.uv.fs_stat(path .. '/.luarc.jsonc')) then
+        return
       end
+    end
+    client.config.settings.Lua = vim.tbl_deep_extend('force', client.config.settings.Lua, {
+      runtime = { version = 'LuaJIT', path = { 'lua/?.lua', 'lua/?/init.lua' } },
+      workspace = { checkThirdParty = false, library = { vim.env.VIMRUNTIME } },
+    })
+  end,
+  settings = { Lua = {} },
+})
 
-      -- LSP servers to install (see list here: https://github.com/williamboman/mason-lspconfig.nvim#available-lsp-servers )
-      local servers = {
-        bashls = {},
-        clangd = {},
-        cmake = {},
-        cssls = {},
-        html = {},
-        jsonls = {},
-        lua_ls = {
-          settings = {
-            Lua = {
-              workspace = { checkThirdParty = false },
-              telemetry = { enabled = false },
-            },
-          },
-        },
-        marksman = {},
-        pyright = {},
-        tsserver = {
-          settings = {
-            experimental = {
-              enableProjectDiagnostics = true,
-            },
-          },
-          handlers = {
-            ['textDocument/publishDiagnostics'] = vim.lsp.with(tsserver_on_publish_diagnostics_override, {}),
-          },
-        },
-        yamlls = {},
-      }
+local ts_filtered_messages = {
+  ['This may be converted to an async function.'] = true,
+  ["'_Assertion' is declared but never used."] = true,
+  ["'__Assertion' is declared but never used."] = true,
+  ["The signature '(data: string): string' of 'atob' is deprecated."] = true,
+  ["The signature '(data: string): string' of 'btoa' is deprecated."] = true,
+}
 
-      -- Default handlers for LSP
-      local default_handlers = {
-        ['textDocument/hover'] = vim.lsp.with(vim.lsp.handlers.hover, { border = 'rounded' }),
-        ['textDocument/signatureHelp'] = vim.lsp.with(vim.lsp.handlers.signature_help, { border = 'rounded' }),
-      }
-
-      -- nvim-cmp supports additional completion capabilities
-      local capabilities = vim.lsp.protocol.make_client_capabilities()
-      local default_capabilities = require('cmp_nvim_lsp').default_capabilities(capabilities)
-
-      ---@diagnostic disable-next-line: unused-local
-      local on_attach = function(_client, buffer_number)
-        -- Create a command `:Format` local to the LSP buffer
-        vim.api.nvim_buf_create_user_command(buffer_number, 'Format', function(_)
-          vim.lsp.buf.format {
-            filter = function(format_client)
-              return format_client.name == 'null-ls'
-            end,
-          }
-        end, { desc = 'LSP: Format current buffer with LSP' })
-        if _client.name == 'copilot' then
-          copilot_cmp._on_insert_enter {}
-        end
-        if _client.server_capabilities.documentSymbolProvider then
-          navic.attach(_client, buffer_number)
-        end
+vim.lsp.config('ts_ls', {
+  handlers = {
+    ['textDocument/publishDiagnostics'] = function(err, params, ctx)
+      if params and params.diagnostics then
+        params.diagnostics = vim.tbl_filter(function(d)
+          return not ts_filtered_messages[d.message]
+        end, params.diagnostics)
       end
-
-      -- Iterate over our servers and set them up
-      for name, config in pairs(servers) do
-        require('lspconfig')[name].setup {
-          capabilities = default_capabilities,
-          filetypes = config.filetypes,
-          handlers = vim.tbl_deep_extend('force', {}, default_handlers, config.handlers or {}),
-          on_attach = on_attach,
-          settings = config.settings,
-        }
-      end
-
-      local cmp_nvim_lsp = require 'cmp_nvim_lsp'
-      require('lspconfig').clangd.setup {
-        on_attach = on_attach,
-        capabilities = cmp_nvim_lsp.default_capabilities(),
-        cmd = {
-          'clangd',
-          '--offset-encoding=utf-16',
-        },
-      }
-
-      -- Configure borderd for LspInfo ui
-      require('lspconfig.ui.windows').default_options.border = 'rounded'
-
-      -- Configure diagostics border
-      vim.diagnostic.config {
-        float = {
-          border = 'rounded',
-        },
-      }
+      return vim.lsp.diagnostic.on_publish_diagnostics(err, params, ctx)
     end,
   },
+})
+
+vim.lsp.enable {
+  'lua_ls',
+  'ts_ls',
+  'clangd',
+  'neocmake',
+  'basedpyright',
+  'ruff',
+  'jsonls',
+  'yamlls',
+  'marksman',
+  'bashls',
+  'html',
+  'cssls',
 }
+
+vim.api.nvim_create_autocmd('LspAttach', {
+  group = vim.api.nvim_create_augroup('user.lsp', { clear = true }),
+  callback = function(ev)
+    local client = vim.lsp.get_client_by_id(ev.data.client_id)
+    if not client then
+      return
+    end
+    if client:supports_method 'textDocument/completion' then
+      vim.lsp.completion.enable(true, client.id, ev.buf)
+    end
+    if client.name == 'ruff' then
+      client.server_capabilities.hoverProvider = false
+    end
+    local function map(mode, lhs, rhs, desc)
+      vim.keymap.set(mode, lhs, rhs, { buffer = ev.buf, desc = desc })
+    end
+    map('n', '<F2>', vim.lsp.buf.rename, 'Rename symbol')
+    map('n', '<F12>', vim.lsp.buf.definition, 'Go to definition')
+    map('n', 'gd', vim.lsp.buf.definition, 'Go to definition')
+    map({ 'n', 'x' }, '<leader>ca', vim.lsp.buf.code_action, 'Code action')
+  end,
+})
+
+local function pum()
+  return vim.fn.pumvisible() == 1
+end
+
+vim.keymap.set('i', '<Tab>', function()
+  if pum() then
+    return '<C-n>'
+  elseif vim.snippet.active { direction = 1 } then
+    return '<Cmd>lua vim.snippet.jump(1)<CR>'
+  end
+  return '<Tab>'
+end, { expr = true, desc = 'Next completion item / snippet field' })
+
+vim.keymap.set('i', '<S-Tab>', function()
+  if pum() then
+    return '<C-p>'
+  elseif vim.snippet.active { direction = -1 } then
+    return '<Cmd>lua vim.snippet.jump(-1)<CR>'
+  end
+  return '<S-Tab>'
+end, { expr = true, desc = 'Previous completion item / snippet field' })
+
+vim.keymap.set('i', '<CR>', function()
+  if pum() and vim.fn.complete_info({ 'selected' }).selected ~= -1 then
+    return '<C-y>'
+  end
+  return require('mini.pairs').cr()
+end, { expr = true, desc = 'Accept completion' })

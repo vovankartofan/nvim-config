@@ -1,35 +1,33 @@
--- [[ Basic Autocommands ]]
---  See `:help lua-guide-autocommands`
+local group = vim.api.nvim_create_augroup('user.core', { clear = true })
 
--- Highlight when yanking (copying) text
---  Try it with `yap` in normal mode
---  See `:help vim.highlight.on_yank()`
 vim.api.nvim_create_autocmd('TextYankPost', {
-  desc = 'Highlight when yanking (copying) text',
-  group = vim.api.nvim_create_augroup('kickstart-highlight-yank', { clear = true }),
+  group = group,
   callback = function()
-    vim.highlight.on_yank()
+    vim.hl.on_yank()
   end,
 })
 
-vim.api.nvim_create_autocmd('ColorScheme', {
-  pattern = '*',
-  desc = 'Prevent colorscheme clearing self-defined DAP marker colors',
-  callback = function()
-    -- Reuse current SignColumn background (except for DapStoppedLine)
-    local sign_column_hl = vim.api.nvim_get_hl(0, { name = 'SignColumn' })
-    -- if bg or ctermbg aren't found, use bg = 'bg' (which means current Normal) and ctermbg = 'Black'
-    -- convert to 6 digit hex value starting with #
-    local sign_column_bg = (sign_column_hl.bg ~= nil) and ('#%06x'):format(sign_column_hl.bg) or 'bg'
-    local sign_column_ctermbg = (sign_column_hl.ctermbg ~= nil) and sign_column_hl.ctermbg or 'Black'
+local function checktime()
+  if vim.fn.mode() ~= 'c' and vim.fn.getcmdwintype() == '' then
+    pcall(vim.cmd.checktime)
+  end
+end
 
-    vim.api.nvim_set_hl(0, 'DapStopped', { fg = '#00ff00', bg = sign_column_bg, ctermbg = sign_column_ctermbg })
-    vim.api.nvim_set_hl(0, 'DapStoppedLine', { bg = '#2e4d3d', ctermbg = 'Green' })
-    vim.api.nvim_set_hl(0, 'DapBreakpoint', { fg = '#c23127', bg = sign_column_bg, ctermbg = sign_column_ctermbg })
-    vim.api.nvim_set_hl(0, 'DapBreakpointRejected', { fg = '#888ca6', bg = sign_column_bg, ctermbg = sign_column_ctermbg })
-    vim.api.nvim_set_hl(0, 'DapLogPoint', { fg = '#61afef', bg = sign_column_bg, ctermbg = sign_column_ctermbg })
+vim.api.nvim_create_autocmd({ 'FocusGained', 'BufEnter', 'WinEnter', 'TermLeave', 'CursorHold' }, {
+  group = group,
+  callback = checktime,
+})
+
+vim.api.nvim_create_autocmd('FileChangedShellPost', {
+  group = group,
+  callback = function()
+    vim.api.nvim_echo({ { 'Reloaded ' .. vim.fn.expand '<afile>:~:.' } }, false, {})
   end,
 })
 
--- reload current color scheme to pick up colors override if it was set up in a lazy plugin definition fashion
-vim.cmd.colorscheme(vim.g.colors_name)
+local M = {}
+
+M.timer = vim.uv.new_timer()
+M.timer:start(1000, 1000, vim.schedule_wrap(checktime))
+
+return M

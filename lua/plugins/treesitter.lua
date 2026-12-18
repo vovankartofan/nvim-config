@@ -1,23 +1,18 @@
-return { -- Highlight, edit, and navigate code
-  'nvim-treesitter/nvim-treesitter',
-  build = ':TSUpdate',
-  config = function()
-    -- [[ Configure Treesitter ]] See `:help nvim-treesitter`
+require('nvim-treesitter').install(require('config.tools').parsers)
 
-    ---@diagnostic disable-next-line: missing-fields
-    require('nvim-treesitter.configs').setup {
-      ensure_installed = { 'bash', 'c', 'html', 'lua', 'markdown', 'vim', 'vimdoc', 'doxygen' },
-      -- Autoinstall languages that are not installed
-      auto_install = true,
-      highlight = { enable = true },
-      indent = { enable = true },
-    }
+local no_ts_indent = { python = true, yaml = true, markdown = true }
 
-    -- There are additional nvim-treesitter modules that you can use to interact
-    -- with nvim-treesitter. You should go explore a few and see what interests you:
-    --
-    --    - Incremental selection: Included, see `:help nvim-treesitter-incremental-selection-mod`
-    --    - Show your current context: https://github.com/nvim-treesitter/nvim-treesitter-context
-    --    - Treesitter + textobjects: https://github.com/nvim-treesitter/nvim-treesitter-textobjects
+vim.api.nvim_create_autocmd('FileType', {
+  group = vim.api.nvim_create_augroup('user.treesitter', { clear = true }),
+  pattern = '*',
+  callback = function(ev)
+    if not pcall(vim.treesitter.start, ev.buf) then
+      return
+    end
+    vim.wo[0][0].foldmethod = 'expr'
+    vim.wo[0][0].foldexpr = 'v:lua.vim.treesitter.foldexpr()'
+    if not no_ts_indent[vim.bo[ev.buf].filetype] then
+      vim.bo[ev.buf].indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()"
+    end
   end,
-}
+})

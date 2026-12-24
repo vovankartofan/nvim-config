@@ -1,13 +1,13 @@
 # nvim
 
-A minimal, personal Neovim config: Vim motions with VS Code-style Cmd/F-key shortcuts, built around Claude Code running in a fullscreen window (claudecode.nvim), with a buffer tabline (bufferline.nvim). Plugins are managed by the built-in `vim.pack`. See `CLAUDE.md` for the layout and keymaps.
+A minimal, personal Neovim config: Vim motions with Alt/Ctrl/F-key shortcuts, built around Claude Code running in its own tmux window (claudecode.nvim), with a buffer tabline (bufferline.nvim). Plugins are managed by the built-in `vim.pack`. See `CLAUDE.md` for the layout and keymaps.
 
 ## Requirements
 
 - Neovim >= 0.12, git, a C compiler
-- Homebrew: `brew install ripgrep fd fzf lazygit stylua tree-sitter-cli`
+- Homebrew: `brew install ripgrep fd fzf lazygit stylua tree-sitter-cli tmux`
 - `claude` (Claude Code) on PATH
-- Ghostty with `cmd+w`, `cmd+j` and `cmd+shift+f` unbound, so those Cmd keys reach Neovim
+- Option key sent as Alt. Ghostty: `macos-option-as-alt = left` (left Option then no longer types special characters). Terminal.app: Settings > Profiles > Keyboard > Use Option as Meta key.
 
 ## Bootstrap
 
@@ -16,3 +16,18 @@ nvim --headless '+qa'
 nvim --headless -c "lua vim.cmd('MasonInstall ' .. table.concat(require('config.tools').mason_packages, ' '))" -c qa
 nvim --headless -c "lua require('nvim-treesitter').install(require('config.tools').parsers):wait(300000)" -c qa
 ```
+
+## Workspace
+
+Add an alias to your shell rc:
+
+```sh
+alias ws=~/.config/nvim/tmux/workspace.sh
+```
+
+- `ws [dir]` creates or reattaches the tmux session named after the folder. Two folders with the same name share it.
+- Window `editor` is nvim, window `claude` is created by nvim, other windows are free.
+- `Alt+J` switches between `editor` and `claude`. `Ctrl+B d` detaches. Press `Ctrl+B` twice to send it to Claude.
+- After restarting nvim, run `/ide` in Claude to reconnect.
+- Outside tmux, run `claude` in another terminal and connect with `/ide`.
+- Optional, only for sessions started with plain `tmux`: add `source-file ~/.config/nvim/tmux/tmux.conf` to `~/.config/tmux/tmux.conf`.

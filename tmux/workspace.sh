@@ -7,5 +7,6 @@ conf=${XDG_CONFIG_HOME:-$HOME/.config}/${NVIM_APPNAME:-nvim}/tmux/tmux.conf
 editor='nvim; exec "${SHELL:-/bin/sh}"' # after :qa the window keeps a shell: type nvim to restart
 tmux -f "$conf" has-session -t "=$name" 2>/dev/null || tmux -f "$conf" new-session -d -s "$name" -c "$dir" -n editor "$editor"
 tmux list-windows -t "=$name" -F '#W' | grep -qx editor || tmux new-window -t "=$name:" -c "$dir" -n editor "$editor"
+tmux source-file "$conf" # -f is ignored when a server was already running
 [ -n "$TMUX" ] && exec tmux switch-client -t "=$name"
 exec tmux attach -t "=$name"

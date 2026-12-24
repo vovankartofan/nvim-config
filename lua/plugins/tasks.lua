@@ -57,7 +57,7 @@ local function restart_last()
   overseer.run_action(tasks[1], 'restart')
 end
 
-vim.keymap.set('n', '<D-S-b>', build, { desc = 'Run build task' })
+vim.keymap.set('n', '<M-B>', build, { desc = 'Run build task' })
 vim.keymap.set('n', '<leader>tb', build, { desc = 'Run build task' })
 vim.keymap.set('n', '<leader>tr', '<Cmd>OverseerRun<CR>', { desc = 'Run task' })
 vim.keymap.set('n', '<leader>tt', '<Cmd>OverseerToggle<CR>', { desc = 'Toggle task list' })

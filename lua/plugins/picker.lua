@@ -4,10 +4,9 @@ fzf.register_ui_select()
 
 local map = vim.keymap.set
 
-map('n', '<D-p>', '<Cmd>FzfLua files<CR>', { desc = 'Go to file' })
-map('t', '<D-p>', '<C-\\><C-n><Cmd>FzfLua files<CR>', { desc = 'Go to file' })
-map('n', '<D-S-f>', '<Cmd>FzfLua live_grep<CR>', { desc = 'Search in files' })
-map('x', '<D-S-f>', '<Cmd>FzfLua grep_visual<CR>', { desc = 'Search selection in files' })
+map('n', '<M-p>', '<Cmd>FzfLua files<CR>', { desc = 'Go to file' })
+map('n', '<M-F>', '<Cmd>FzfLua live_grep<CR>', { desc = 'Search in files' })
+map('x', '<M-F>', '<Cmd>FzfLua grep_visual<CR>', { desc = 'Search selection in files' })
 
 map('n', '<leader>ff', '<Cmd>FzfLua files<CR>', { desc = 'Files' })
 map('n', '<leader>fg', '<Cmd>FzfLua live_grep<CR>', { desc = 'Live grep' })

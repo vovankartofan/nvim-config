@@ -37,8 +37,7 @@ local function toggle()
   require('neo-tree.command').execute { toggle = true, reveal = true }
 end
 
-vim.keymap.set('n', '<D-b>', toggle, { desc = 'Toggle file tree' })
-vim.keymap.set('t', '<D-b>', "<C-\\><C-n><Cmd>lua require('neo-tree.command').execute { toggle = true, reveal = true }<CR>", { desc = 'Toggle file tree' })
+vim.keymap.set('n', '<M-b>', toggle, { desc = 'Toggle file tree' })
 vim.keymap.set('n', '<leader>e', toggle, { desc = 'Toggle file tree' })
 
 vim.api.nvim_create_autocmd('FileType', {

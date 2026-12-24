@@ -2,13 +2,16 @@ local map = vim.keymap.set
 
 map('n', '<Esc>', '<Cmd>nohlsearch<CR>')
 
-map({ 'n', 'i', 'x' }, '<D-s>', '<Cmd>write<CR>', { desc = 'Save file' })
+map({ 'n', 'i', 'x' }, '<C-s>', '<Cmd>write<CR>', { desc = 'Save file' })
 
-map('n', '<D-/>', 'gcc', { remap = true, desc = 'Toggle comment' })
-map('x', '<D-/>', 'gc', { remap = true, desc = 'Toggle comment' })
-map('i', '<D-/>', '<C-o>gcc', { remap = true, desc = 'Toggle comment' })
+-- terminals and tmux send Ctrl+/ as either of these
+for _, lhs in ipairs { '<C-/>', '<C-_>' } do
+  map('n', lhs, 'gcc', { remap = true, desc = 'Toggle comment' })
+  map('x', lhs, 'gc', { remap = true, desc = 'Toggle comment' })
+  map('i', lhs, '<C-o>gcc', { remap = true, desc = 'Toggle comment' })
+end
 
-map('n', '<D-w>', function()
+map('n', '<M-w>', function()
   require('config.bufclose').close()
 end, { desc = 'Close editor' })
 

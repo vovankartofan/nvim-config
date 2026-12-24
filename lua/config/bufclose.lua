@@ -4,11 +4,6 @@ function M.close()
   local buf = vim.api.nvim_get_current_buf()
   local bo = vim.bo[buf]
 
-  if bo.filetype == 'claudecode' then
-    vim.cmd 'ClaudeCodeFocus'
-    return
-  end
-
   if bo.buftype ~= '' then
     if #vim.api.nvim_tabpage_list_wins(0) > 1 then
       vim.cmd 'close'

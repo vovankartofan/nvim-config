@@ -1,8 +1,8 @@
-local agent_window = require 'config.agent_window'
-
 local M = {}
 
-local focus_after_send = true
+local in_tmux = vim.env.TMUX ~= nil
+-- '=' stops tmux from prefix-matching another window name
+local claude_window = ':=claude'
 
 local group = vim.api.nvim_create_augroup('user.agent', { clear = true })
 
@@ -13,23 +13,108 @@ vim.api.nvim_create_autocmd('VimLeavePre', {
   end,
 })
 
-require('claudecode').setup {
-  terminal = {
-    provider = agent_window.provider,
-  },
-  focus_after_send = focus_after_send,
-  diff_opts = { layout = 'vertical', open_in_new_tab = false, keep_terminal_focus = false, hide_terminal_in_new_tab = true },
+local function tmux(args, stdin)
+  return vim.system(vim.list_extend({ 'tmux' }, args), { text = true, stdin = stdin }):wait()
+end
+
+-- not `display -t`: it exits 0 for a missing window
+local function has_claude_window()
+  local out = tmux({ 'list-windows', '-F', '#{window_name}' }).stdout or ''
+  return vim.list_contains(vim.split(out, '\n'), 'claude')
+end
+
+local function ignored_args(cmd)
+  local base = require('claudecode.terminal').defaults.terminal_cmd
+  if not base or base == '' then
+    base = 'claude'
+  end
+  return cmd ~= base and vim.trim(cmd:sub(#base + 1)) or nil
+end
+
+local function open(cmd, env, cfg, focus)
+  if has_claude_window() then
+    if focus == false then
+      return
+    end
+    tmux { 'select-window', '-t', claude_window }
+    local ignored = ignored_args(cmd)
+    if ignored then
+      vim.notify(('Claude is already running, ignored %s'):format(ignored), vim.log.levels.WARN)
+    end
+    return
+  end
+  local args = { 'new-window', '-n', 'claude', '-c', cfg.cwd or vim.fn.getcwd() }
+  if focus == false then
+    table.insert(args, '-d')
+  end
+  for name, value in pairs(env) do
+    vim.list_extend(args, { '-e', name .. '=' .. value })
+  end
+  table.insert(args, cmd)
+  local result = tmux(args)
+  if result.code ~= 0 then
+    vim.notify('Could not start Claude: ' .. vim.trim(result.stderr or ''), vim.log.levels.ERROR)
+  end
+end
+
+-- claudecode.nvim terminal provider; no ensure_visible, so the plugin calls open(..., false)
+local provider = {
+  setup = function() end,
+  open = open,
+  simple_toggle = open,
+  focus_toggle = open,
+  close = function()
+    tmux { 'kill-window', '-t', claude_window }
+  end,
+  get_active_bufnr = function()
+    return nil
+  end,
+  is_available = function()
+    return true
+  end,
 }
 
-local function claude_bufnr()
-  local ok, terminal = pcall(require, 'claudecode.terminal')
-  if not ok then
-    return nil
-  end
-  local buf = terminal.get_active_terminal_bufnr()
-  if buf and vim.api.nvim_buf_is_valid(buf) then
-    return buf
-  end
+require('claudecode').setup {
+  terminal = {
+    provider = in_tmux and provider or 'none',
+  },
+  focus_after_send = in_tmux,
+  diff_opts = { layout = 'vertical', open_in_new_tab = false },
+}
+
+if in_tmux then
+  vim.api.nvim_create_autocmd('VimEnter', {
+    group = group,
+    callback = function()
+      -- $NVIM: started inside an nvim terminal (e.g. lazygit's editor)
+      if vim.env.NVIM or vim.fn.argc(-1) ~= 0 or #vim.api.nvim_list_uis() == 0 then
+        return
+      end
+      if has_claude_window() then
+        vim.notify 'Claude was started by an earlier nvim: run /ide in it to reconnect'
+      else
+        require('claudecode.terminal').ensure_visible()
+      end
+    end,
+  })
+
+  vim.api.nvim_create_autocmd('User', {
+    group = group,
+    pattern = 'ClaudeCodeDiffOpened',
+    callback = function()
+      tmux { 'select-window', '-t', vim.env.TMUX_PANE }
+    end,
+  })
+
+  vim.api.nvim_create_autocmd('User', {
+    group = group,
+    pattern = 'ClaudeCodeDiffClosed',
+    callback = function()
+      if vim.v.exiting == vim.NIL then
+        tmux { 'select-window', '-t', claude_window }
+      end
+    end,
+  })
 end
 
 function M.send_diagnostics(scope)
@@ -52,19 +137,22 @@ function M.send_diagnostics(scope)
     table.insert(lines, text)
   end
 
-  if not claude_bufnr() then
-    vim.notify('Claude is not running, press Cmd+J', vim.log.levels.WARN)
+  local text = table.concat(lines, '\n')
+  if not in_tmux then
+    vim.fn.setreg('+', text)
+    vim.notify 'Copied: paste into Claude'
     return
   end
-  local terminal = require 'claudecode.terminal'
-  if terminal.send_to_terminal(table.concat(lines, '\n'), { submit = false, focus = focus_after_send }) and not focus_after_send then
-    vim.notify 'Sent to Claude'
+  tmux({ 'load-buffer', '-b', 'agent', '-' }, text)
+  if tmux({ 'paste-buffer', '-p', '-d', '-b', 'agent', '-t', claude_window }).code ~= 0 then
+    vim.notify('No Claude window: <leader>ac starts it', vim.log.levels.WARN)
+    return
   end
+  tmux { 'select-window', '-t', claude_window }
 end
 
 local map = vim.keymap.set
 
-map({ 'n', 't', 'i' }, '<D-j>', '<Cmd>ClaudeCodeFocus<CR>', { desc = 'Toggle Claude' })
 map('n', '<leader>ac', '<Cmd>ClaudeCode<CR>', { desc = 'Toggle Claude' })
 map('n', '<leader>af', '<Cmd>ClaudeCodeFocus<CR>', { desc = 'Focus Claude' })
 map('n', '<leader>aC', '<Cmd>ClaudeCode --continue<CR>', { desc = 'Continue last Claude session' })
@@ -80,42 +168,5 @@ map('n', '<leader>aE', function()
 end, { desc = 'Send buffer diagnostics to Claude' })
 map('n', '<leader>aa', '<Cmd>ClaudeCodeDiffAccept<CR>', { desc = 'Accept Claude diff' })
 map('n', '<leader>ad', '<Cmd>ClaudeCodeDiffDeny<CR>', { desc = 'Reject Claude diff' })
-
-local function open_diff()
-  agent_window.jump(1)
-end
-
-map({ 'n', 'i', 't' }, '<D-o>', open_diff, { desc = 'Open the oldest pending Claude diff' })
-map('n', '<leader>ao', open_diff, { desc = 'Open the oldest pending Claude diff' })
-
-if not focus_after_send then
-  vim.api.nvim_create_autocmd('User', {
-    group = group,
-    pattern = 'ClaudeCodeSendComplete',
-    callback = function()
-      vim.notify 'Sent to Claude'
-    end,
-  })
-end
-
-local function focus_tree()
-  agent_window.hide()
-  vim.cmd.stopinsert()
-  require('neo-tree.command').execute { action = 'focus', reveal = true }
-end
-
-vim.api.nvim_create_autocmd('FileType', {
-  group = group,
-  pattern = 'claudecode',
-  callback = function(ev)
-    local function tmap(lhs, rhs, desc)
-      map('t', lhs, rhs, { buffer = ev.buf, desc = desc })
-    end
-    tmap('<C-q>', '<C-\\><C-n>', 'Leave terminal mode')
-    tmap('<D-w>', '<Cmd>ClaudeCodeFocus<CR>', 'Hide Claude')
-    map({ 'n', 't' }, '<D-b>', focus_tree, { buffer = ev.buf, desc = 'Focus file tree' })
-    map('n', '<leader>e', focus_tree, { buffer = ev.buf, desc = 'Focus file tree' })
-  end,
-})
 
 return M

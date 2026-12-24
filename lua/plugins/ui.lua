@@ -10,7 +10,7 @@ require('mini.surround').setup()
 require('mini.pairs').setup()
 require('mini.bufremove').setup()
 
-local tabline_hidden_ft = { '^neo%-tree', '^dap%-view', '^claudecode$', '^codediff' }
+local tabline_hidden_ft = { '^neo%-tree', '^dap%-view', '^codediff' }
 
 require('bufferline').setup {
   highlights = require('catppuccin.special.bufferline').get_theme(),

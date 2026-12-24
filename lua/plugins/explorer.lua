@@ -2,7 +2,7 @@ require('neo-tree').setup {
   close_if_last_window = false,
   popup_border_style = '',
   auto_clean_after_session_restore = true,
-  open_files_do_not_replace_types = { 'terminal', 'qf', 'claudecode' },
+  open_files_do_not_replace_types = { 'terminal', 'qf' },
   filesystem = {
     follow_current_file = { enabled = true },
     use_libuv_file_watcher = true,

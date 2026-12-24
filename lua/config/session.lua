@@ -1,6 +1,6 @@
 local M = {}
 
-local special_ft = { '^neo%-tree', '^dap%-view', '^Overseer', '^claudecode$', '^codediff' }
+local special_ft = { '^neo%-tree', '^dap%-view', '^Overseer', '^codediff' }
 
 local function is_special(win)
   local buf = vim.api.nvim_win_get_buf(win)

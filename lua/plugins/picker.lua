@@ -1,6 +1,14 @@
 local fzf = require 'fzf-lua'
 fzf.setup { defaults = { file_icons = 'mini' } }
-fzf.register_ui_select()
+fzf.register_ui_select(function(opts, items)
+  if opts.kind ~= 'user_review' then
+    return {}
+  end
+  -- the review lists are a few short lines: a small box
+  return {
+    winopts = { height = #items + 4, width = 60, row = 0.4 },
+  }
+end)
 
 local map = vim.keymap.set
 

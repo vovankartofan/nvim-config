@@ -277,6 +277,7 @@ local function open_review(t)
   end
   vim.ui.select(list, {
     prompt = 'Review',
+    kind = 'user_review',
     format_item = function(s)
       return s.label
     end,
@@ -313,6 +314,7 @@ local function review()
   else
     vim.ui.select(list, {
       prompt = 'Review which checkout',
+      kind = 'user_review',
       format_item = function(t)
         return t.label
       end,

@@ -80,6 +80,11 @@
     "plenary.nvim": {
       "rev": "74b06c6c75e4eeb3108ec01852001636d85a932b",
       "src": "https://github.com/nvim-lua/plenary.nvim"
+    },
+    "review.nvim": {
+      "rev": "36de4cb8bc2899a596a55dc3e9dafe2839ebfe5e",
+      "src": "https://github.com/georgeguimaraes/review.nvim",
+      "version": "1.0.0 - 2.0.0"
     }
   }
 }

@@ -31,3 +31,13 @@ alias ws=~/.config/nvim/tmux/workspace.sh
 - After restarting nvim, run `/ide` in Claude to reconnect.
 - Outside tmux, run `claude` in another terminal and connect with `/ide`.
 - Optional, only for sessions started with plain `tmux`: add `source-file ~/.config/nvim/tmux/tmux.conf` to `~/.config/tmux/tmux.conf`.
+
+## Review
+
+Review an agent's changes and send all comments at once. The `amc-handle-user-review` skill must be installed for the agent.
+
+- `<leader>rr` picks a checkout and what to compare, then opens the diff on a snapshot of it.
+- In the diff: `i` comment (also on a visual selection), `F` file comment, `e` / `d` edit / delete, `r` mark reviewed, `q` close. Drafts are kept, and `<leader>rr` reopens the same snapshot.
+- `<leader>rs` in the diff writes `user-review-<n>.md` and opens it; add a comment on the whole change under `C1`. `<leader>rs` in that file pastes the command into Claude: press Enter there.
+- `<leader>rl` lists the comments and replies in quickfix.
+- `:Review clear` in the diff tab drops the draft review. Do not use `:Review close`: it archives the drafts.

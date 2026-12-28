@@ -20,7 +20,13 @@ require('conform').setup {
     bash = { 'shfmt' },
     cmake = { 'gersemi' },
   },
-  format_on_save = { timeout_ms = 1000, lsp_format = 'fallback' },
+  format_on_save = function(buf)
+    -- prettier would rewrite the comments of a user review
+    if vim.api.nvim_buf_get_name(buf):match '/user%-review%-%d+%.md$' then
+      return
+    end
+    return { timeout_ms = 1000, lsp_format = 'fallback' }
+  end,
   notify_on_error = true,
 }
 

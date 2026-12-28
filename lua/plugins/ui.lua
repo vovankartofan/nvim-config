@@ -79,5 +79,6 @@ miniclue.setup {
     { mode = 'x', keys = '<Leader>c', desc = '+Code' },
     { mode = 'n', keys = '<Leader>t', desc = '+Tasks' },
     { mode = 'n', keys = '<Leader>d', desc = '+Debug' },
+    { mode = 'n', keys = '<Leader>r', desc = '+Review' },
   },
 }

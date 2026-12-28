@@ -8,7 +8,7 @@ map('n', '<M-p>', '<Cmd>FzfLua files<CR>', { desc = 'Go to file' })
 map('n', '<M-F>', '<Cmd>FzfLua live_grep<CR>', { desc = 'Search in files' })
 map('x', '<M-F>', '<Cmd>FzfLua grep_visual<CR>', { desc = 'Search selection in files' })
 
-map('n', '<leader>ff', '<Cmd>FzfLua files<CR>', { desc = 'Files' })
+map('n', '<leader>p', '<Cmd>FzfLua files<CR>', { desc = 'Files' })
 map('n', '<leader>fg', '<Cmd>FzfLua live_grep<CR>', { desc = 'Live grep' })
 map('n', '<leader>fb', '<Cmd>FzfLua buffers<CR>', { desc = 'Buffers' })
 map('n', '<leader>fo', '<Cmd>FzfLua oldfiles<CR>', { desc = 'Recent files' })

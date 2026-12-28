@@ -83,6 +83,7 @@ Leader is `<Space>`. Alt keys need the Option key sent as Alt (see README). `M-j
 | `]h` `[h`, `<leader>g…` | next/prev hunk; git: `p`/`i` preview, `s`/`r` stage/reset, `S`/`R` buffer, `b` blame popup, `B` toggle inline blame, `d`/`f`/`h` CodeDiff, `g` lazygit |
 | `<leader>rr` / `rs` / `rl` | review: open changes / submit (in the diff: write the file; in the file: paste the command into Claude) / replies in quickfix |
 | in the review diff | `i` comment, `F` file comment, `e`/`d` edit/delete, `r` reviewed, `q` close (drafts kept) |
+| `<leader>p` | find file |
 | `<leader>f…` | find (fzf-lua) |
 | `<leader>c…` | code: `f` format, `a` code action |
 | `<leader>t…` / `<leader>d…` | tasks / debug |

@@ -5,6 +5,20 @@ require('review').setup {
 -- review.nvim moves drafts when a live file is written; drafts belong to a snapshot
 vim.api.nvim_clear_autocmds { group = 'review', event = 'BufWritePost' }
 
+-- codediff treats the files of a commit-to-commit diff as unstaged changes, so its git keys would act on the real checkout
+local codediff_git = require 'codediff.core.git'
+for _, action in ipairs { 'stage_file', 'unstage_file', 'stage_all', 'unstage_all', 'restore_file', 'delete_untracked' } do
+  local run = codediff_git[action]
+  codediff_git[action] = function(...)
+    local explorer = require('review.hooks').get_explorer(vim.api.nvim_get_current_tabpage())
+    local target = explorer and explorer.data.target_revision
+    if target and target ~= 'WORKING' and target ~= ':0' then
+      return select(-1, ...) 'This diff compares two commits: it is read-only'
+    end
+    return run(...)
+  end
+end
+
 local review_file = '/user%-review%-(%d+)%.md$'
 
 local function notify(msg, level)
@@ -53,15 +67,22 @@ local function targets()
     main = main or vim.uv.fs_realpath(path or '')
     if top then
       local name = vim.fs.basename(top)
-      local slug = 'user-review'
-      if top ~= main and vim.fn.isdirectory(top .. '/docs/work-items/' .. name) == 1 then
-        slug = name
-      end
       local subs = git(top, { 'submodule', 'foreach', '--quiet', '--recursive', 'echo $displaypath' }) or ''
-      for _, sub in ipairs(vim.list_extend({ '.' }, vim.split(subs, '\n', { trimempty = true }))) do
+      subs = vim.list_extend({ '.' }, vim.split(subs, '\n', { trimempty = true }))
+      -- the work item sits in a submodule when that is the project
+      local slug, item = 'user-review', nil
+      if top ~= main then
+        for _, sub in ipairs(subs) do
+          if vim.fn.isdirectory(top .. '/' .. sub .. '/docs/work-items/' .. name) == 1 then
+            slug, item = name, top .. '/' .. sub
+            break
+          end
+        end
+      end
+      for _, sub in ipairs(subs) do
         local dir = sub == '.' and top or vim.uv.fs_realpath(top .. '/' .. sub)
         if dir then
-          local t = { dir = dir, top = top, repo = sub, label = sub == '.' and name or name .. '/' .. sub, slug = slug }
+          local t = { dir = dir, top = top, repo = sub, label = sub == '.' and name or name .. '/' .. sub, slug = slug, item = item }
           table.insert(list, t)
           if vim.startswith(cwd .. '/', dir .. '/') and (not current or #dir > #current.dir) then
             current = t
@@ -158,8 +179,8 @@ local function snapshot_tree(dir)
 end
 
 local function task_start(t)
-  if t.slug ~= 'user-review' then
-    local path = t.top .. '/docs/work-items/' .. t.slug .. '/task-status.md'
+  if t.item then
+    local path = t.item .. '/docs/work-items/' .. t.slug .. '/task-status.md'
     local text = vim.fn.filereadable(path) == 1 and table.concat(vim.fn.readfile(path), '\n') or ''
     local sha = text:match '%*%*Starting commit:%*%*%s*`?(%x+)'
     if sha and git(t.dir, { 'merge-base', '--is-ancestor', sha, 'HEAD' }) then
@@ -303,6 +324,11 @@ local function review()
   end
 end
 
+-- not a diff pane that shows a tracked review file
+local function is_review_file(name)
+  return name:match(review_file) and not name:match '^codediff://'
+end
+
 local function quote(dir, commit, c)
   local out = c.line > 0 and git(dir, { 'show', commit .. ':' .. c.file })
   if not out then
@@ -356,7 +382,7 @@ end
 
 local function submit()
   local name = vim.api.nvim_buf_get_name(0)
-  if name:match(review_file) then
+  if is_review_file(name) then
     local ok, err = pcall(vim.cmd.update)
     if not ok then
       fail('Not sent, the file could not be saved: ' .. err)
@@ -454,13 +480,12 @@ local function parse(lines)
     if fence then
       if line == fence then
         fence = nil
-      elseif heading_before then
-        current.quote = line
+      else
+        table.insert(current.quote, line)
       end
     elseif heading_before and current.place:match ':%d' and line:match '^```' then
       -- only the quote is a block: backticks in comment text may be unbalanced
-      fence = line:match '^`+'
-      after_heading = heading_before
+      fence, current.quote = line:match '^`+', {}
     elseif line:match '^## C%d+ · .' then
       local id, rest = line:match '^## (C%d+) · (.+)$'
       local cut = rest:find(' · ', 1, true)
@@ -481,6 +506,17 @@ local function parse(lines)
   return repo, list
 end
 
+-- where `block` starts in `lines`, the match nearest to `lnum`
+local function find_near(lines, block, lnum)
+  local best
+  for i = 1, #lines - #block + 1 do
+    if (not best or math.abs(i - lnum) < math.abs(best - lnum)) and vim.deep_equal(vim.list_slice(lines, i, i + #block - 1), block) then
+      best = i
+    end
+  end
+  return best
+end
+
 local function locate(root, c)
   local place, old = c.place:gsub(' %(old%)$', '')
   local path, lnum = place:match '^(.-):(%d+)%-?%d*$'
@@ -488,21 +524,16 @@ local function locate(root, c)
   if c.place == 'general' or vim.fn.filereadable(path) == 0 then
     return nil
   end
-  if old == 0 and c.quote then
-    local best
-    for i, line in ipairs(vim.fn.readfile(path)) do
-      if line == c.quote and (not best or math.abs(i - lnum) < math.abs(best - lnum)) then
-        best = i
-      end
-    end
-    lnum = best or lnum
+  if old == 0 and c.quote and #c.quote > 0 then
+    local lines = vim.fn.readfile(path)
+    lnum = find_near(lines, c.quote, lnum) or find_near(lines, { c.quote[1] }, lnum) or lnum
   end
   return path, lnum
 end
 
 local function replies()
   local file = vim.api.nvim_buf_get_name(0)
-  if not file:match(review_file) then
+  if not is_review_file(file) then
     file = newest_review_file()
   end
   if not file then
@@ -515,7 +546,7 @@ local function replies()
   local items = {}
   for _, c in ipairs(comments) do
     -- a hand-written comment that is only a code block reads as a quote
-    local body = c.text or c.quote
+    local body = c.text or (c.quote and c.quote[1])
     if body then
       local path, lnum = locate(root, c)
       table.insert(items, {

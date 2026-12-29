@@ -137,18 +137,24 @@ function M.send_diagnostics(scope)
     table.insert(lines, text)
   end
 
-  local text = table.concat(lines, '\n')
-  if not in_tmux then
-    vim.fn.setreg('+', text)
+  M.paste(table.concat(lines, '\n'))
+end
+
+-- into the Claude window without Enter, else the clipboard
+function M.paste(text)
+  if in_tmux then
+    tmux({ 'load-buffer', '-b', 'agent', '-' }, text)
+    if tmux({ 'paste-buffer', '-p', '-d', '-b', 'agent', '-t', claude_window }).code == 0 then
+      tmux { 'select-window', '-t', claude_window }
+      return
+    end
+  end
+  vim.fn.setreg('+', text)
+  if in_tmux then
+    vim.notify('No Claude window: copied, <leader>ac starts it', vim.log.levels.WARN)
+  else
     vim.notify 'Copied: paste into Claude'
-    return
   end
-  tmux({ 'load-buffer', '-b', 'agent', '-' }, text)
-  if tmux({ 'paste-buffer', '-p', '-d', '-b', 'agent', '-t', claude_window }).code ~= 0 then
-    vim.notify('No Claude window: <leader>ac starts it', vim.log.levels.WARN)
-    return
-  end
-  tmux { 'select-window', '-t', claude_window }
 end
 
 local map = vim.keymap.set

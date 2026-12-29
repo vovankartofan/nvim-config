@@ -32,7 +32,7 @@ There is no build or test suite. Validate changes by loading Neovim:
 
 ## Architecture
 
-- `init.lua` sets the leader, calls `vim.loader.enable()`, then requires modules in this order: `config.options` → `config.pack` → `config.keymaps` → `config.autocmds` → `plugins.ui` → `plugins.explorer` → `plugins.picker` → `plugins.lsp` → `plugins.treesitter` → `plugins.format` → `plugins.git` → `plugins.agent` → `plugins.tasks` → `plugins.debug` → `config.session`.
+- `init.lua` sets the leader, calls `vim.loader.enable()`, then requires modules in this order: `config.options` → `config.pack` → `config.keymaps` → `config.autocmds` → `plugins.ui` → `plugins.explorer` → `plugins.picker` → `plugins.lsp` → `plugins.treesitter` → `plugins.format` → `plugins.git` → `plugins.agent` → `plugins.review` → `plugins.tasks` → `plugins.debug` → `config.session`.
 - `lua/config/pack.lua` is the single plugin list: one `vim.pack.add({...}, { confirm = false })` call plus a `PackChanged` hook that runs `:TSUpdate` when nvim-treesitter updates. To add a plugin, add a spec row there, then configure it in the matching `lua/plugins/<area>.lua` module (or a new module required from `init.lua`).
 - `nvim-pack-lock.json` is vim.pack's lockfile and is meant to be committed; revert a bad update with `git checkout HEAD -- nvim-pack-lock.json`. The old `lazy-lock.json` was removed along with lazy.nvim.
 - `lua/plugins/*.lua` are plain modules, not plugin-manager specs. Each configures its plugins and owns that area's keymaps.
@@ -48,8 +48,15 @@ Cross-file wiring worth knowing:
   - The provider runs `tmux new-window -n claude` with the plugin's env; outside tmux the provider is `'none'`.
   - nvim creates the window at `VimEnter` (no file args, not nested). After an nvim restart, run `/ide` in Claude.
   - Diff open/close switches tmux windows (manual permission mode only; auto mode shows no IDE diffs).
-  - Diagnostics are pasted with `tmux paste-buffer` (`+` register outside tmux).
+  - Diagnostics are pasted with `tmux paste-buffer` (`+` register outside tmux or with no `claude` window).
   - `tmux/tmux.conf` holds the `M-j` binding.
+- **User review** (`plugins/review.lua`): review.nvim on codediff, plus snapshot, submit and replies of our own. The `amc-handle-user-review` skill reads the file it writes.
+  - The diff compares two commits. The snapshot is a hidden commit of all current files (ignored files and `docs/work-items/` left out), built in a copy of the index. Refs: `refs/user-review/<checkout>/pending/{base,snapshot}` until submitted, then `.../<n>`.
+  - The file is `docs/work-items/<slug>/user-review-<n>.md` in the outer checkout. Format-on-save is off for it.
+  - review.nvim's `close` key is off (closing exports and archives the drafts), so `q` is codediff's and keeps them. Its `BufWritePost` autocmd is removed, because it moves drafts when a live file is written.
+  - It relies on review.nvim internals (`store`, the autocmd group `review`): keep the `1.*` pin.
+  - It wraps `codediff.core.git` so a commit-to-commit diff cannot stage or reset files (also outside reviews): keep the `4.*` pin.
+  - `paste` in `plugins/agent.lua` sends both the review command and diagnostics.
 - **Sessions** (`config/session.lua`): hand-rolled. Saved on `VimLeavePre` and restored on `VimEnter` only when nvim starts with no file args and no stdin, outside `$HOME` and `/`. Files live in `stdpath('state')/sessions/<cwd with / → %>.vim`, so nothing is written into projects. Terminal, neo-tree, dap-view, overseer, codediff and diff windows are closed before saving; neo-tree is reopened after restore. `:SessionDelete` removes the current project's session. A legacy `./.nvim/session.vim` is sourced once if no state session exists.
 - **Build tasks** (`plugins/tasks.lua`): overseer. `<M-B>` runs `run_task{ tags = {'BUILD'} }` (a picker appears when several BUILD templates match, e.g. tasks.json plus CMake). The CMake build dir is, in order: `vim.g.cmake_build_dir` from the project's `.nvim.lua` (`'exrc'` is on; run `:trust` once), `cmake.buildDirectory` from `.vscode/settings.json`, then `build/`.
 - **Debugging** (`plugins/debug.lua`): nvim-dap with hand-defined adapters (codelldb/lldb, pwa-node/node, python/debugpy, bash) from Mason binaries, and nvim-dap-view. `dap.continue()` reads `.vscode/launch.json` itself on every start. Starting a session closes neo-tree.
@@ -74,6 +81,9 @@ Leader is `<Space>`. Alt keys need the Option key sent as Alt (see README). `M-j
 | `<F5>` `<S-F5>` `<F9>` `<F10>` `<F11>` `<S-F11>` | debug continue, stop, breakpoint, step over, into, out (`<F17>`/`<F23>` are aliases of `<S-F5>`/`<S-F11>`) |
 | `<leader>a…` | agent: `c` toggle, `f` focus, `C`/`R` continue/resume, `m` model, `s` send selection (visual) or tree file (neo-tree), `b` add current file, `e`/`E` send line/buffer diagnostics, `a`/`d` accept/reject diff |
 | `]h` `[h`, `<leader>g…` | next/prev hunk; git: `p`/`i` preview, `s`/`r` stage/reset, `S`/`R` buffer, `b` blame popup, `B` toggle inline blame, `d`/`f`/`h` CodeDiff, `g` lazygit |
+| `<leader>rr` / `rs` / `rl` | review: open changes / submit (in the diff: write the file; in the file: paste the command into Claude) / replies in quickfix |
+| in the review diff | `i` comment, `F` file comment, `e`/`d` edit/delete, `r` reviewed, `q` close (drafts kept) |
+| `<leader>p` | find file |
 | `<leader>f…` | find (fzf-lua) |
 | `<leader>c…` | code: `f` format, `a` code action |
 | `<leader>t…` / `<leader>d…` | tasks / debug |

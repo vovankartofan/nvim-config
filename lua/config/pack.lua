@@ -28,6 +28,7 @@ vim.pack.add({
   { src = gh 'stevearc/conform.nvim', version = vim.version.range '9.*' },
   { src = gh 'lewis6991/gitsigns.nvim', version = vim.version.range '2.*' },
   { src = gh 'esmuellert/codediff.nvim', version = vim.version.range '4.*' },
+  { src = gh 'georgeguimaraes/review.nvim', version = vim.version.range '1.*' },
   { src = gh 'coder/claudecode.nvim', version = vim.version.range '0.4' },
   { src = gh 'stevearc/overseer.nvim', version = vim.version.range '2.*' },
   { src = gh 'mfussenegger/nvim-dap' },

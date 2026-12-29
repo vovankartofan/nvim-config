@@ -25,7 +25,9 @@ Add an alias to your shell rc:
 alias ws=~/.config/nvim/tmux/workspace.sh
 ```
 
-- `ws [dir]` creates or reattaches the tmux session named after the folder. Two folders with the same name share it.
+- `ws [dir]` creates or reattaches the folder's tmux session (a new one is named after the folder). A second folder with the same name gets a path checksum as suffix.
+- `<leader>gb` or a click on the branch in the statusline: branches. `enter` switches (a branch checked out in a worktree, marked `+`, opens that worktree's session); `ctrl-a`, or `enter` on a name that matches nothing, creates the branch.
+- `<leader>gw` or a right click on the branch: worktrees. `enter` opens one in its own session (outside tmux it shows the command instead); `ctrl-a`, or `enter` on a name that matches nothing, creates a worktree for that branch in `<repo>.worktrees/`. Blame popup is `<leader>gl`.
 - Window `editor` is nvim, window `claude` is created by nvim, other windows are free.
 - `Alt+J` switches between `editor` and `claude`. `Ctrl+B d` detaches. Press `Ctrl+B` twice to send it to Claude.
 - After restarting nvim, run `/ide` in Claude to reconnect.

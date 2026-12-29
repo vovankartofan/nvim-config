@@ -28,7 +28,7 @@ require('gitsigns').setup {
     end, 'Reset selected lines')
     map('n', '<leader>gS', gs.stage_buffer, 'Stage buffer')
     map('n', '<leader>gR', gs.reset_buffer, 'Reset buffer')
-    map('n', '<leader>gb', function()
+    map('n', '<leader>gl', function()
       gs.blame_line { full = true }
     end, 'Blame line')
     map('n', '<leader>gB', gs.toggle_current_line_blame, 'Toggle inline blame')

@@ -32,7 +32,7 @@ There is no build or test suite. Validate changes by loading Neovim:
 
 ## Architecture
 
-- `init.lua` sets the leader, calls `vim.loader.enable()`, then requires modules in this order: `config.options` → `config.pack` → `config.keymaps` → `config.autocmds` → `plugins.ui` → `plugins.explorer` → `plugins.picker` → `plugins.lsp` → `plugins.treesitter` → `plugins.format` → `plugins.git` → `plugins.agent` → `plugins.review` → `plugins.tasks` → `plugins.debug` → `config.session`.
+- `init.lua` sets the leader, calls `vim.loader.enable()`, then requires modules in this order: `config.options` → `config.pack` → `config.keymaps` → `config.autocmds` → `plugins.ui` → `plugins.explorer` → `plugins.picker` → `plugins.lsp` → `plugins.treesitter` → `plugins.format` → `plugins.git` → `plugins.branch` → `plugins.agent` → `plugins.review` → `plugins.tasks` → `plugins.debug` → `config.session`.
 - `lua/config/pack.lua` is the single plugin list: one `vim.pack.add({...}, { confirm = false })` call plus a `PackChanged` hook that runs `:TSUpdate` when nvim-treesitter updates. To add a plugin, add a spec row there, then configure it in the matching `lua/plugins/<area>.lua` module (or a new module required from `init.lua`).
 - `nvim-pack-lock.json` is vim.pack's lockfile and is meant to be committed; revert a bad update with `git checkout HEAD -- nvim-pack-lock.json`. The old `lazy-lock.json` was removed along with lazy.nvim.
 - `lua/plugins/*.lua` are plain modules, not plugin-manager specs. Each configures its plugins and owns that area's keymaps.
@@ -61,6 +61,7 @@ Cross-file wiring worth knowing:
 - **Build tasks** (`plugins/tasks.lua`): overseer. `<M-B>` runs `run_task{ tags = {'BUILD'} }` (a picker appears when several BUILD templates match, e.g. tasks.json plus CMake). The CMake build dir is, in order: `vim.g.cmake_build_dir` from the project's `.nvim.lua` (`'exrc'` is on; run `:trust` once), `cmake.buildDirectory` from `.vscode/settings.json`, then `build/`.
 - **Debugging** (`plugins/debug.lua`): nvim-dap with hand-defined adapters (codelldb/lldb, pwa-node/node, python/debugpy, bash) from Mason binaries, and nvim-dap-view. `dap.continue()` reads `.vscode/launch.json` itself on every start. Starting a session closes neo-tree.
 - **Git review** (`plugins/git.lua`): gitsigns hunks and inline current-line blame (on by default), codediff.nvim for working-tree diffs (downloads a prebuilt library on first use), lazygit in a floating terminal that runs `checktime` on exit.
+- **Branches** (`plugins/branch.lua`): statusline branch read from `HEAD`, separate branch and worktree dropdowns on fzf-lua; a worktree opens in its own tmux session through `tmux/workspace.sh`; new worktrees go to `<repo>.worktrees/<name>`.
 - **UI** (`plugins/ui.lua`): catppuccin frappe, mini.nvim (icons with the nvim-web-devicons mock, statusline, clue, ai, surround, pairs, bufremove), and bufferline.nvim as a buffer tabline (catppuccin theme; closes through mini.bufremove; `custom_filter` hides terminals and the neo-tree/dap-view/codediff buffers). Leader groups are registered in the mini.clue `clues` list; add one there when introducing a new `<leader>` prefix.
 
 ## Keymaps
@@ -80,7 +81,7 @@ Leader is `<Space>`. Alt keys need the Option key sent as Alt (see README). `M-j
 | `<F2>` / `<F12>`, `gd` | LSP rename / go to definition |
 | `<F5>` `<S-F5>` `<F9>` `<F10>` `<F11>` `<S-F11>` | debug continue, stop, breakpoint, step over, into, out (`<F17>`/`<F23>` are aliases of `<S-F5>`/`<S-F11>`) |
 | `<leader>a…` | agent: `c` toggle, `f` focus, `C`/`R` continue/resume, `m` model, `s` send selection (visual) or tree file (neo-tree), `b` add current file, `e`/`E` send line/buffer diagnostics, `a`/`d` accept/reject diff |
-| `]h` `[h`, `<leader>g…` | next/prev hunk; git: `p`/`i` preview, `s`/`r` stage/reset, `S`/`R` buffer, `b` blame popup, `B` toggle inline blame, `d`/`f`/`h` CodeDiff, `g` lazygit |
+| `]h` `[h`, `<leader>g…` | next/prev hunk; git: `p`/`i` preview, `s`/`r` stage/reset, `S`/`R` buffer, `b` branch dropdown (also click the statusline branch), `w` worktree dropdown (also right click it), `l` blame popup, `B` toggle inline blame, `d`/`f`/`h` CodeDiff, `g` lazygit |
 | `<leader>rr` / `rs` / `rl` | review: open changes / submit (in the diff: write the file; in the file: paste the command into Claude) / replies in quickfix |
 | in the review diff | `i` comment, `F` file comment, `e`/`d` edit/delete, `r` reviewed, `q` close (drafts kept) |
 | `<leader>p` | find file |

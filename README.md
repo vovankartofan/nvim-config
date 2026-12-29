@@ -43,3 +43,4 @@ Review an agent's changes and send all comments at once. The `amc-handle-user-re
 - `<leader>rs` in the diff writes `user-review-<n>.md` and opens it; add a comment on the whole change under `C1`. `<leader>rs` in that file pastes the command into Claude: press Enter there.
 - `<leader>rl` lists the comments and replies in quickfix.
 - `:Review clear` in the diff tab drops the draft review. Do not use `:Review close`: it archives the drafts.
+- Long lines wrap in side-by-side diffs (review and git), with both sides row-aligned. The inline (`t`) and conflict views do not wrap. A one-sided block taller than the window can be off until the next shared line or the end of the file; at the end of a file, scroll in the pane that holds the block to reach its last line.

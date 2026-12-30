@@ -8,7 +8,7 @@ A personal, minimal Neovim config for Neovim 0.12+, built on 0.12 built-ins (`vi
 
 ## Commands
 
-The one check is `nvim -l tests/diffwrap.lua` (2-3 min): run it after changing `lua/plugins/diffwrap.lua` or updating codediff or review.nvim. Validate other changes by loading Neovim:
+The one check is `nvim -l tests/diffwrap.lua` (2-3 min): run it after changing `lua/plugins/diffwrap.lua` or `lua/plugins/changes.lua` or updating codediff or review.nvim. Validate other changes by loading Neovim:
 
 - Start the workspace: `tmux/workspace.sh [dir]` creates or reattaches the project's tmux session.
 - Format Lua: `stylua .` (check only: `stylua --check .`). Settings in `.stylua.toml`: 2-space indent, 160 col, single quotes, no call parentheses (`require 'x'`, `setup {}`).
@@ -32,7 +32,7 @@ The one check is `nvim -l tests/diffwrap.lua` (2-3 min): run it after changing `
 
 ## Architecture
 
-- `init.lua` sets the leader, calls `vim.loader.enable()`, then requires modules in this order: `config.options` → `config.pack` → `config.keymaps` → `config.autocmds` → `plugins.ui` → `plugins.explorer` → `plugins.picker` → `plugins.lsp` → `plugins.treesitter` → `plugins.format` → `plugins.git` → `plugins.branch` → `plugins.agent` → `plugins.review` → `plugins.diffwrap` → `plugins.tasks` → `plugins.debug` → `config.session`.
+- `init.lua` sets the leader, calls `vim.loader.enable()`, then requires modules in this order: `config.options` → `config.pack` → `config.keymaps` → `config.autocmds` → `plugins.ui` → `plugins.explorer` → `plugins.picker` → `plugins.lsp` → `plugins.treesitter` → `plugins.format` → `plugins.git` → `plugins.branch` → `plugins.agent` → `plugins.review` → `plugins.diffwrap` → `plugins.changes` → `plugins.tasks` → `plugins.debug` → `config.session`.
 - `lua/config/pack.lua` is the single plugin list: one `vim.pack.add({...}, { confirm = false })` call plus a `PackChanged` hook that runs `:TSUpdate` when nvim-treesitter updates. To add a plugin, add a spec row there, then configure it in the matching `lua/plugins/<area>.lua` module (or a new module required from `init.lua`).
 - `nvim-pack-lock.json` is vim.pack's lockfile and is meant to be committed; revert a bad update with `git checkout HEAD -- nvim-pack-lock.json`. The old `lazy-lock.json` was removed along with lazy.nvim.
 - `lua/plugins/*.lua` are plain modules, not plugin-manager specs. Each configures its plugins and owns that area's keymaps.
@@ -61,6 +61,7 @@ Cross-file wiring worth knowing:
   - It wraps codediff's `compat.set_win_local`, `render.establish_scrollbind` and `ui.core.render_diff`, and `review.marks.refresh`, installed on the first diff: keep the `4.*` / `1.*` pins.
   - A one-file view only wraps. Conflict and inline views stay `nowrap`.
   - Limits: a one-sided block taller than the window misaligns until the next shared line or the end of the file, and a tall last block scrolls to its end only from the pane that holds it; `scrolloff` is 0 in two-pane diffs.
+- **Change overview** (`plugins/changes.lua`): `change i/N` (and `file j/M` in diffs) on the statusline, and in diffs a text minimap. It is a real split (filetype `changestrip`), not a float, which would hide wrapped text; `codediff.ui.layout.arrange` is wrapped so the split is closed while codediff sizes its windows. The strip window is `winfixbuf`, so `:windo bnext` / `:windo e` report an error on it. Conflict views get no minimap and no counter. Relies on codediff internals: keep the `4.*` pin.
 - **Sessions** (`config/session.lua`): hand-rolled. Saved on `VimLeavePre` and restored on `VimEnter` only when nvim starts with no file args and no stdin, outside `$HOME` and `/`. Files live in `stdpath('state')/sessions/<cwd with / → %>.vim`, so nothing is written into projects. Terminal, neo-tree, dap-view, overseer, codediff and diff windows are closed before saving; neo-tree is reopened after restore. `:SessionDelete` removes the current project's session. A legacy `./.nvim/session.vim` is sourced once if no state session exists.
 - **Build tasks** (`plugins/tasks.lua`): overseer. `<M-B>` runs `run_task{ tags = {'BUILD'} }` (a picker appears when several BUILD templates match, e.g. tasks.json plus CMake). The CMake build dir is, in order: `vim.g.cmake_build_dir` from the project's `.nvim.lua` (`'exrc'` is on; run `:trust` once), `cmake.buildDirectory` from `.vscode/settings.json`, then `build/`.
 - **Debugging** (`plugins/debug.lua`): nvim-dap with hand-defined adapters (codelldb/lldb, pwa-node/node, python/debugpy, bash) from Mason binaries, and nvim-dap-view. `dap.continue()` reads `.vscode/launch.json` itself on every start. Starting a session closes neo-tree.
@@ -85,6 +86,7 @@ Leader is `<Space>`. Alt keys need the Option key sent as Alt (see README). `M-j
 | `<F2>` / `<F12>`, `gd` | LSP rename / go to definition |
 | `<F5>` `<S-F5>` `<F9>` `<F10>` `<F11>` `<S-F11>` | debug continue, stop, breakpoint, step over, into, out (`<F17>`/`<F23>` are aliases of `<S-F5>`/`<S-F11>`) |
 | `<leader>a…` | agent: `c` toggle, `f` focus, `C`/`R` continue/resume, `m` model, `s` send selection (visual) or tree file (neo-tree), `b` add current file, `e`/`E` send line/buffer diagnostics, `a`/`d` accept/reject diff |
+| `]c` / `[c` | in diffs: next/previous change, continuing into the next/previous file (in file history they stay in the commit) |
 | `]h` `[h`, `<leader>g…` | next/prev hunk; git: `p`/`i` preview, `s`/`r` stage/reset, `S`/`R` buffer, `b` branch dropdown (also click the statusline branch), `w` worktree dropdown (also right click it), `l` blame popup, `B` toggle inline blame, `d`/`f`/`h` CodeDiff, `g` lazygit |
 | `<leader>rr` / `rs` / `rl` | review: open changes / submit (in the diff: write the file; in the file: paste the command into Claude) / replies in quickfix |
 | in the review diff | `i` comment, `F` file comment, `e`/`d` edit/delete, `r` reviewed, `q` close (drafts kept) |

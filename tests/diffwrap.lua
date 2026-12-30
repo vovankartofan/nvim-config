@@ -378,7 +378,7 @@ local function main()
   keys('comments gg', 'gg')
   keys('comments C-e', '<C-e>', 130)
   keys('comments C-y', '<C-y>', 130)
-  req('nvim_ui_try_resize', 90, 30) -- much narrower and the added block outgrows the window (known limit)
+  req('nvim_ui_try_resize', 103, 30) -- keep the panes wide: much narrower and the added block outgrows the window (known limit)
   settle(300)
   keys('comments resized C-e', '<C-e>', 60)
 
@@ -548,6 +548,266 @@ local function main()
   focus 'modified'
   check 'history'
   keys('history', '<C-e>', 20)
+  local function commit()
+    return lua [[return vim.api.nvim_buf_get_name(require('codediff.ui.lifecycle').get_session(vim.api.nvim_get_current_tabpage()).modified_bufnr)]]
+  end
+  local shown = commit()
+  for _, k in ipairs { 'G]c', 'gg[c' } do
+    req('nvim_input', k)
+    settle(1500)
+    expect('history ' .. k:sub(-2) .. ' stays in the commit', commit(), shown)
+  end
+  req('nvim_input', ']f')
+  settle(1500)
+  expect('history ]f still moves', commit() ~= shown, true)
+
+  -- change counts, cross-file ]c and the change overview
+  close_views()
+  vim.fn.writefile({ 'one', 'two' }, repo .. '/b.txt')
+  git('add', '-A')
+  git('commit', '-q', '--allow-empty', '-m', 'before changes')
+  local base = git('rev-parse', 'HEAD')
+  local two = vim.fn.readfile(repo .. '/a.txt')
+  two[3], two[80] = 'first change', 'second change'
+  vim.fn.writefile(two, repo .. '/a.txt')
+  vim.uv.fs_unlink(repo .. '/b.txt')
+  vim.fn.writefile({ 'brand new ' .. ('long '):rep(300), 'two' }, repo .. '/changes-new.txt')
+  local function status()
+    return lua [[return require('plugins.changes').status()]]
+  end
+  local function current()
+    return lua [[local p = require('codediff.ui.lifecycle').get_session(vim.api.nvim_get_current_tabpage()).panel.view
+      return p.data.current_file_path]]
+  end
+  local function jump(k)
+    req('nvim_input', k)
+    settle(900)
+  end
+  local function strip()
+    return lua [[local w = require('plugins.changes').strip()
+      if not w then return { count = 0 } end
+      local buf = vim.api.nvim_win_get_buf(w)
+      local signs, view = {}, 0
+      for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, vim.api.nvim_get_namespaces().changes, 0, -1, { details = true })) do
+        local d = m[4]
+        if (d.line_hl_group or ''):find '^Changes' then signs[#signs + 1] = m[2] .. ' ' .. d.line_hl_group end
+        if d.line_hl_group == 'CursorLine' then view = view + 1 end
+      end
+      local count, right, panes, explorer = 0, true, {}, 0
+      local col = vim.api.nvim_win_get_position(w)[2]
+      for _, o in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+        local ft = vim.bo[vim.api.nvim_win_get_buf(o)].filetype
+        if ft == 'changestrip' then
+          count = count + 1
+        else
+          right = right and vim.api.nvim_win_get_position(o)[2] < col
+          if ft == 'codediff-explorer' then explorer = vim.api.nvim_win_get_width(o) else panes[#panes + 1] = vim.api.nvim_win_get_width(o) end
+        end
+      end
+      return { count = count, width = vim.api.nvim_win_get_width(w), right = right, signs = signs, view = view > 0, panes = panes, explorer = explorer,
+        rows = vim.api.nvim_buf_line_count(buf), height = vim.api.nvim_win_get_height(w), diff = vim.wo[w].diff }]]
+  end
+  local function leftovers()
+    return lua [[return #vim.tbl_filter(function(b) return vim.bo[b].filetype == 'changestrip' end, vim.api.nvim_list_bufs())]]
+  end
+
+  req('nvim_command', 'CodeDiff')
+  ready 'changes explorer'
+  for _ = 1, 3 do
+    if current() == 'a.txt' then
+      break
+    end
+    next_file()
+  end
+  focus 'modified'
+  req('nvim_input', 'gg]c')
+  settle(900)
+  if current() ~= 'a.txt' then
+    jump '[c'
+  end
+  local index = lua [[local p = require('codediff.ui.lifecycle').get_session(vim.api.nvim_get_current_tabpage()).panel.view
+    for j, f in ipairs(require('codediff.ui.explorer.tree').get_all_files(p.view and p.view.tree or p.tree)) do
+      if f.data.path == p.data.current_file_path then return j end
+    end]]
+  req('nvim_input', 'gg]c')
+  settle(900)
+  local first = status()
+  expect('first change counted', { first:match '^change 1/2', first:match 'file %d/3' }, { 'change 1/2', 'file ' .. index .. '/3' })
+  local s = strip()
+  local function row(l, per)
+    local n = #two
+    return math.floor(math.floor(math.min(n, s.height * per) / n * (l - 1)) / per)
+  end
+  expect('minimap', { s.count, s.width, s.right, s.view }, { 1, 12, true, true })
+  expect('minimap marks', s.signs, { row(3, 2) .. ' ChangesChange', row(80, 2) .. ' ChangesChange' })
+  expect('minimap panes equal', math.abs(s.panes[1] - s.panes[2]) <= 1, true)
+  local explorer_width = s.explorer
+  jump ']c'
+  expect('second change counted', status():match '^change %d/%d', 'change 2/2')
+  jump ']c'
+  expect(']c crosses files', current() ~= 'a.txt', true)
+  local whole = { ['changes-new.txt'] = 'ChangesAdd', ['b.txt'] = 'ChangesDelete' }
+  local function whole_file_marks()
+    local hl = whole[current()]
+    if hl then
+      local got, want = strip(), {}
+      for i = 1, got.rows do
+        want[i] = (i - 1) .. ' ' .. hl
+      end
+      expect('every row marked in ' .. current(), got.signs, want)
+      whole[current()] = nil
+    end
+  end
+  for _ = 1, 8 do
+    whole_file_marks()
+    if current() == 'a.txt' then
+      break
+    end
+    jump ']c'
+    expect('explorer keeps width', strip().explorer, explorer_width)
+    expect('one strip per file', strip().count, 1)
+  end
+  expect(']c comes back', current(), 'a.txt')
+  check 'aligned after ]c walk'
+  expect('added and deleted file seen', vim.tbl_keys(whole), {})
+  expect(
+    'minimap is braille text',
+    lua [[local w = require('plugins.changes').strip()
+    return table.concat(vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(w), 0, -1, false)):find '\226[\160-\163]' ~= nil]],
+    true
+  )
+  local previous = lua [[local p = require('codediff.ui.lifecycle').get_session(vim.api.nvim_get_current_tabpage()).panel.view
+    local files = require('codediff.ui.explorer.tree').get_all_files(p.tree)
+    for j, f in ipairs(files) do
+      if f.data.path == p.data.current_file_path then return files[(j - 2) % #files + 1].data.path end
+    end]]
+  jump '[c'
+  expect('[c goes to the previous file', current(), previous)
+
+  for _ = 1, 3 do
+    if current() == 'a.txt' then
+      break
+    end
+    next_file()
+  end
+  local function current_win()
+    return lua 'return vim.api.nvim_get_current_win()'
+  end
+  focus 'modified'
+  local pane = current_win()
+  for _, k in ipairs { '<C-l>', '<C-w>l' } do
+    req('nvim_input', k)
+    settle(500)
+    expect(k .. ' at the minimap stays', current_win(), pane)
+  end
+  local col = lua [[return vim.api.nvim_win_get_position(require('plugins.changes').strip())[2] + 3]]
+  for _, action in ipairs { 'press', 'release' } do
+    req('nvim_input_mouse', 'left', action, '', 0, 8, col)
+    settle(300)
+  end
+  expect('click on the minimap stays', { current_win(), strip().width }, { pane, 12 })
+  local seen = {}
+  for _ = 1, 3 do
+    req('nvim_input', '<C-w>w')
+    settle(500)
+    seen[#seen + 1] = lua 'return vim.bo.filetype == "changestrip"'
+  end
+  expect('<C-w>w cycles past the minimap', { seen, current_win() }, { { false, false, false }, pane })
+  local function command(c)
+    req('nvim_input', ':' .. c .. '<CR>')
+    settle(500)
+    req('nvim_input', '<Esc>') -- a hit-enter prompt
+    settle(500)
+  end
+  local function modified()
+    return lua [[return #vim.tbl_filter(function(b) return b.changed == 1 and vim.bo[b.bufnr].buftype == '' end, vim.fn.getbufinfo())]]
+  end
+  command 'windo diffthis'
+  expect('minimap stays out of diff mode', strip().diff, false)
+  command 'windo diffoff'
+  local function file_diff()
+    close_views()
+    req('nvim_command', 'edit c.txt')
+    req('nvim_command', 'edit a.txt')
+    req('nvim_command', 'CodeDiff file HEAD')
+    ready 'one file diff'
+    focus 'modified'
+  end
+  file_diff()
+  command 'windo bnext'
+  expect('windo bnext leaves the minimap alone', { modified(), strip().count }, { 0, 1 })
+  lua 'vim.cmd "messages clear"'
+
+  -- :bd of the file in a two-pane view leaves nothing of the view but the minimap
+  file_diff()
+  command 'bd'
+  expect(
+    ':bd in a diff shows the other buffer in a plain window',
+    lua 'return { vim.fn.bufname(), vim.wo.winfixbuf, vim.wo.winfixwidth, #vim.api.nvim_tabpage_list_wins(0), #vim.api.nvim_list_tabpages() }',
+    { 'c.txt', false, false, 1, 1 }
+  )
+  command 'edit a.txt'
+  expect('the window is usable afterwards', lua 'return vim.fn.bufname()', 'a.txt')
+
+  close_views()
+  req('nvim_command', 'CodeDiff')
+  ready 'changes explorer again'
+  for _ = 1, 3 do
+    if current() == 'a.txt' then
+      break
+    end
+    next_file()
+  end
+  focus 'modified'
+  req('nvim_input', 't')
+  ready('changes inline', 1)
+  expect('one strip inline', strip().count, 1)
+  focus_diff()
+  req('nvim_input', 't')
+  ready 'changes side-by-side'
+  expect('one strip side-by-side', strip().count, 1)
+  check 'side-by-side with strip'
+  lua 'if #vim.api.nvim_list_tabpages() == 1 then vim.cmd "tabnew | tabprevious" end vim.cmd.tabclose()'
+  settle(500)
+  expect('no strip buffer left', leftovers(), 0)
+
+  -- one file in the explorer: ]c wraps inside it
+  git('checkout', '--', 'b.txt')
+  vim.uv.fs_unlink(repo .. '/changes-new.txt')
+  close_views()
+  req('nvim_command', 'CodeDiff')
+  ready 'one file explorer'
+  focus 'modified'
+  req('nvim_input', 'gg]c')
+  settle(900)
+  jump ']c'
+  expect('one file last change', status():match '^change %d/%d', 'change 2/2')
+  jump ']c'
+  expect('one file ]c wraps', status():match '^change %d/%d', 'change 1/2')
+  jump '[c'
+  expect('one file [c wraps', status():match '^change %d/%d', 'change 2/2')
+
+  -- normal file
+  close_views()
+  req('nvim_command', 'edit a.txt')
+  vim.wait(10000, function()
+    settle(100)
+    return status() ~= ''
+  end, 1)
+  settle(500)
+  expect('normal file status', status():match '^change %d/2$' ~= nil, true)
+  req('nvim_input', 'gg]h')
+  settle(500)
+  local before = status()
+  req('nvim_input', ']h')
+  settle(500)
+  expect('status follows ]h', { before, status() }, { 'change 1/2', 'change 2/2' })
+  expect('normal file has no strip', { strip().count, lua 'return #vim.api.nvim_tabpage_list_wins(0)' }, { 0, 1 })
+
+  -- leave the tree as the sections below expect it
+  git('reset', '-q', '--hard', base)
+  git('rm', '-q', 'b.txt')
+  git('commit', '-qm', 'after changes')
 
   -- merge conflict next to a normal changed file
   close_views()
@@ -571,6 +831,7 @@ local function main()
       conflict_seen = true
       expect('conflict nowrap', { wins[1].wrap, wins[2].wrap, wins[3].wrap }, { false, false, false })
       expect('conflict no padding', marks(), 0)
+      expect('conflict no strip or counter', { strip().count, status() }, { 0, '' })
     elseif #wins == 2 and wins[2].name:match 'a%.txt' then
       normal_seen = true
       check 'normal after conflict'

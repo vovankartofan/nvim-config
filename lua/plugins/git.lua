@@ -35,7 +35,7 @@ require('gitsigns').setup {
   end,
 }
 
-require('codediff').setup {}
+require('codediff').setup { diff = { cycle_hunks_across_files = true } }
 
 vim.keymap.set('n', '<leader>gd', '<Cmd>CodeDiff<CR>', { desc = 'Diff working tree' })
 vim.keymap.set('n', '<leader>gf', '<Cmd>CodeDiff file HEAD<CR>', { desc = 'Diff file against HEAD' })

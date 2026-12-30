@@ -44,3 +44,4 @@ Review an agent's changes and send all comments at once. The `amc-handle-user-re
 - `<leader>rl` lists the comments and replies in quickfix.
 - `:Review clear` in the diff tab drops the draft review. Do not use `:Review close`: it archives the drafts.
 - Long lines wrap in side-by-side diffs (review and git), with both sides row-aligned. The inline (`t`) and conflict views do not wrap. A one-sided block taller than the window can be off until the next shared line or the end of the file; at the end of a file, scroll in the pane that holds the block to reach its last line.
+- `]c` / `[c` jump between changes and continue into the next / previous file (in file history they stay in the file; conflict views have no counter or minimap). The statusline shows `change i/N` and `file j/M`; a minimap on the right of the diff marks the changes.

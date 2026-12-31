@@ -4,7 +4,7 @@ map('n', '<Esc>', '<Cmd>nohlsearch<CR>')
 
 map({ 'n', 'i', 'x' }, '<C-s>', '<Cmd>write<CR>', { desc = 'Save file' })
 
--- terminals and tmux send Ctrl+/ as either of these
+-- terminals and multiplexers send Ctrl+/ as either of these
 for _, lhs in ipairs { '<C-/>', '<C-_>' } do
   map('n', lhs, 'gcc', { remap = true, desc = 'Toggle comment' })
   map('x', lhs, 'gc', { remap = true, desc = 'Toggle comment' })

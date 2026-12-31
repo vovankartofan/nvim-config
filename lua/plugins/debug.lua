@@ -72,6 +72,13 @@ dap.configurations.sh = {
     terminalKind = 'integrated',
   },
 }
+if vim.fn.has 'win32' == 1 then
+  -- Git's own tools: `bash` on PATH may be WSL's. <Git>/cmd/git.exe -> <Git>
+  local root = vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(vim.fn.exepath 'git')))
+  -- shortcut: untested; Git for Windows has no pkill; revisit on a real machine
+  local sh = dap.configurations.sh[1]
+  sh.pathBash, sh.pathCat, sh.pathMkfifo = root .. '/bin/bash.exe', root .. '/usr/bin/cat.exe', root .. '/usr/bin/mkfifo.exe'
+end
 
 require('dap-view').setup { auto_toggle = true }
 
@@ -92,7 +99,7 @@ map('n', '<F9>', dap.toggle_breakpoint, { desc = 'Debug: toggle breakpoint' })
 map('n', '<F10>', dap.step_over, { desc = 'Debug: step over' })
 map('n', '<F11>', dap.step_into, { desc = 'Debug: step into' })
 map('n', '<S-F11>', dap.step_out, { desc = 'Debug: step out' })
--- through tmux, Shift+F5 and Shift+F11 arrive as F17 and F23
+-- some terminals and multiplexers send Shift+F5 and Shift+F11 as F17 and F23
 map('n', '<F17>', dap.terminate, { desc = 'Debug: stop' })
 map('n', '<F23>', dap.step_out, { desc = 'Debug: step out' })
 map('n', '<leader>db', dap.toggle_breakpoint, { desc = 'Toggle breakpoint' })

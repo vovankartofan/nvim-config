@@ -4,7 +4,7 @@ local overseer = require 'overseer'
 overseer.setup { dap = true, task_list = { direction = 'bottom' } }
 
 local function join(root, dir)
-  if dir:sub(1, 1) == '/' then
+  if vim.fn.isabsolutepath(dir) == 1 then
     return dir
   end
   return vim.fs.normalize(root .. '/' .. dir)

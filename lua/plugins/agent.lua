@@ -1,8 +1,9 @@
 local M = {}
 
-local in_tmux = vim.env.TMUX ~= nil
--- '=' stops tmux from prefix-matching another window name
-local claude_window = ':=claude'
+local herdr = require 'config.herdr'
+
+local in_herdr = vim.env.HERDR_ENV == '1'
+local win32 = vim.fn.has 'win32' == 1
 
 local group = vim.api.nvim_create_augroup('user.agent', { clear = true })
 
@@ -13,16 +14,6 @@ vim.api.nvim_create_autocmd('VimLeavePre', {
   end,
 })
 
-local function tmux(args, stdin)
-  return vim.system(vim.list_extend({ 'tmux' }, args), { text = true, stdin = stdin }):wait()
-end
-
--- not `display -t`: it exits 0 for a missing window
-local function has_claude_window()
-  local out = tmux({ 'list-windows', '-F', '#{window_name}' }).stdout or ''
-  return vim.list_contains(vim.split(out, '\n'), 'claude')
-end
-
 local function ignored_args(cmd)
   local base = require('claudecode.terminal').defaults.terminal_cmd
   if not base or base == '' then
@@ -31,29 +22,79 @@ local function ignored_args(cmd)
   return cmd ~= base and vim.trim(cmd:sub(#base + 1)) or nil
 end
 
+-- the HERDR_* ids are launch values, and nvim's pane may have been moved since
+local function location()
+  local result = herdr.call('pane', 'get', vim.env.HERDR_PANE_ID)
+  local pane = result and result.pane or {}
+  return pane.workspace_id or vim.env.HERDR_WORKSPACE_ID, pane.tab_id or vim.env.HERDR_TAB_ID
+end
+
+-- only a pane running claude: a plain shell could execute the pasted lines
+local function claude_pane(ws, tab_id)
+  local result = herdr.call('pane', 'list', '--workspace', ws)
+  for _, pane in ipairs(result and result.panes or {}) do
+    if pane.tab_id == tab_id and pane.agent == 'claude' then
+      return pane.pane_id
+    end
+  end
+end
+
+local function warn_not_detected()
+  vim.notify('Claude not detected in the claude tab: start it there, or :ClaudeCodeClose and retry', vim.log.levels.WARN)
+end
+
+-- Alt+J finds nvim's tab by this label; returns the current workspace
+local function mark_editor()
+  local ws, own = location()
+  local result = herdr.call('tab', 'list', '--workspace', ws)
+  for _, tab in ipairs(result and result.tabs or {}) do
+    if tab.tab_id == own and tab.label ~= 'editor' and tab.label ~= 'claude' then
+      herdr.call('tab', 'rename', tab.tab_id, 'editor')
+    end
+  end
+  return ws
+end
+
+local function focus_claude(tab_id)
+  mark_editor()
+  herdr.call('tab', 'focus', tab_id)
+end
+
+local function start_failed(msg)
+  vim.notify('Could not start Claude: ' .. msg, vim.log.levels.ERROR)
+end
+
 local function open(cmd, env, cfg, focus)
-  if has_claude_window() then
+  local ws = mark_editor()
+  local tab = herdr.tab(ws, 'claude')
+  if tab then
     if focus == false then
       return
     end
-    tmux { 'select-window', '-t', claude_window }
+    herdr.call('tab', 'focus', tab.tab_id)
     local ignored = ignored_args(cmd)
-    if ignored then
+    if not claude_pane(ws, tab.tab_id) then
+      warn_not_detected()
+    elseif ignored then
       vim.notify(('Claude is already running, ignored %s'):format(ignored), vim.log.levels.WARN)
     end
     return
   end
-  local args = { 'new-window', '-n', 'claude', '-c', cfg.cwd or vim.fn.getcwd() }
-  if focus == false then
-    table.insert(args, '-d')
-  end
+  local args = { 'tab', 'create', '--workspace', ws, '--label', 'claude', '--cwd', cfg.cwd or vim.fn.getcwd() }
+  table.insert(args, focus == false and '--no-focus' or '--focus')
   for name, value in pairs(env) do
-    vim.list_extend(args, { '-e', name .. '=' .. value })
+    vim.list_extend(args, { '--env', name .. '=' .. value })
   end
-  table.insert(args, cmd)
-  local result = tmux(args)
-  if result.code ~= 0 then
-    vim.notify('Could not start Claude: ' .. vim.trim(result.stderr or ''), vim.log.levels.ERROR)
+  local created, err = herdr.call(unpack(args))
+  if not created then
+    return start_failed(err)
+  end
+  -- the pane runs a shell, so close the tab when Claude exits; the Windows form is untested (PowerShell pane shell)
+  local line = cmd .. (win32 and '; & $env:HERDR_BIN_PATH tab close $env:HERDR_TAB_ID' or '; exit')
+  local ran, run_err = herdr.call('pane', 'run', created.root_pane.pane_id, line)
+  if not ran then
+    herdr.call('tab', 'close', created.tab.tab_id)
+    start_failed(run_err)
   end
 end
 
@@ -64,7 +105,11 @@ local provider = {
   simple_toggle = open,
   focus_toggle = open,
   close = function()
-    tmux { 'kill-window', '-t', claude_window }
+    local ws = location()
+    local tab = herdr.tab(ws, 'claude')
+    if tab then
+      herdr.call('tab', 'close', tab.tab_id)
+    end
   end,
   get_active_bufnr = function()
     return nil
@@ -76,13 +121,19 @@ local provider = {
 
 require('claudecode').setup {
   terminal = {
-    provider = in_tmux and provider or 'none',
+    provider = in_herdr and provider or 'none',
   },
-  focus_after_send = in_tmux,
+  focus_after_send = in_herdr,
   diff_opts = { layout = 'vertical', open_in_new_tab = false },
 }
 
-if in_tmux then
+-- `tab focus` also switches the workspace, so leave a background one alone
+local function workspace_focused()
+  local result = herdr.call('workspace', 'get', (location()))
+  return result and result.workspace and result.workspace.focused
+end
+
+if in_herdr then
   vim.api.nvim_create_autocmd('VimEnter', {
     group = group,
     callback = function()
@@ -90,8 +141,12 @@ if in_tmux then
       if vim.env.NVIM or vim.fn.argc(-1) ~= 0 or #vim.api.nvim_list_uis() == 0 then
         return
       end
-      if has_claude_window() then
+      local ws = mark_editor()
+      local tab = herdr.tab(ws, 'claude')
+      if tab and claude_pane(ws, tab.tab_id) then
         vim.notify 'Claude was started by an earlier nvim: run /ide in it to reconnect'
+      elseif tab then
+        warn_not_detected()
       else
         require('claudecode.terminal').ensure_visible()
       end
@@ -102,7 +157,10 @@ if in_tmux then
     group = group,
     pattern = 'ClaudeCodeDiffOpened',
     callback = function()
-      tmux { 'select-window', '-t', vim.env.TMUX_PANE }
+      if workspace_focused() then
+        local _, own = location()
+        herdr.call('tab', 'focus', own)
+      end
     end,
   })
 
@@ -110,8 +168,11 @@ if in_tmux then
     group = group,
     pattern = 'ClaudeCodeDiffClosed',
     callback = function()
-      if vim.v.exiting == vim.NIL then
-        tmux { 'select-window', '-t', claude_window }
+      if vim.v.exiting == vim.NIL and workspace_focused() then
+        local tab = herdr.tab((location()), 'claude')
+        if tab then
+          focus_claude(tab.tab_id)
+        end
       end
     end,
   })
@@ -140,18 +201,29 @@ function M.send_diagnostics(scope)
   M.paste(table.concat(lines, '\n'))
 end
 
--- into the Claude window without Enter, else the clipboard
+-- into the Claude tab without Enter, else the clipboard
 function M.paste(text)
-  if in_tmux then
-    tmux({ 'load-buffer', '-b', 'agent', '-' }, text)
-    if tmux({ 'paste-buffer', '-p', '-d', '-b', 'agent', '-t', claude_window }).code == 0 then
-      tmux { 'select-window', '-t', claude_window }
-      return
+  local warning
+  if in_herdr then
+    local ws = location()
+    local tab = herdr.tab(ws, 'claude')
+    local pane = tab and claude_pane(ws, tab.tab_id)
+    if pane then
+      local body = text:gsub('\27', '') -- must not end the bracketed paste early
+      if win32 then
+        body = body:gsub('\r?\n', '\r\n')
+      end
+      -- send-text writes raw bytes, so bracket the paste ourselves
+      if herdr.call('pane', 'send-text', pane, '\27[200~' .. body .. '\27[201~') then
+        focus_claude(tab.tab_id)
+        return
+      end
     end
+    warning = tab and 'Claude is not ready in the claude tab: copied' or 'No Claude tab: copied, <leader>ac starts it'
   end
   vim.fn.setreg('+', text)
-  if in_tmux then
-    vim.notify('No Claude window: copied, <leader>ac starts it', vim.log.levels.WARN)
+  if warning then
+    vim.notify(warning, vim.log.levels.WARN)
   else
     vim.notify 'Copied: paste into Claude'
   end

@@ -64,7 +64,12 @@ vim.fn.writefile(new, repo .. '/a.txt')
 vim.fn.writefile({ 'one', 'two', 'inserted', 'three' }, repo .. '/b.txt')
 
 local env = vim.fn.environ()
-env.TMUX, env.TMUX_PANE, env.NVIM = nil, nil, nil
+for key in pairs(env) do
+  if vim.startswith(key, 'HERDR') then
+    env[key] = nil
+  end
+end
+env.NVIM = nil
 env.NVIM_APPNAME, env.XDG_DATA_HOME, env.XDG_STATE_HOME = appname, tmp .. '/data', tmp .. '/state'
 -- own msgpack-rpc client: Neovim's built-in one cannot take the UI's redraw notifications
 local stdin, stdout = vim.uv.new_pipe(), vim.uv.new_pipe()

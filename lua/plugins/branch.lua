@@ -1,6 +1,7 @@
 -- Branch name in the statusline: left click or <leader>gb for branches, right click or <leader>gw for worktrees.
 
 local statusline = require 'mini.statusline'
+local herdr = require 'config.herdr'
 
 local function first_line(path)
   local f = io.open(path)
@@ -22,7 +23,7 @@ local function head()
   local dir = root .. '/.git'
   local link = (first_line(dir) or ''):match '^gitdir: (.+)' -- worktree, submodule
   if link then
-    dir = link:sub(1, 1) == '/' and link or root .. '/' .. link
+    dir = vim.fn.isabsolutepath(link) == 1 and link or root .. '/' .. link
   end
   local ref = first_line(dir .. '/HEAD')
   return ref and (ref:match '^ref: refs/heads/(.+)' or ref:sub(1, 7))
@@ -41,15 +42,52 @@ local function git(...)
   return run { 'git', ... }
 end
 
-local function open_workspace(path)
-  local script = vim.fn.stdpath 'config' .. '/tmux/workspace.sh'
-  if not vim.env.TMUX then
-    notify(('Not in tmux, open the worktree with: %s %s'):format(script, vim.fn.shellescape(path)), vim.log.levels.WARN)
-    return
+local function start_nvim(tab_id, pane_id)
+  local ok, err = herdr.call('tab', 'rename', tab_id, 'editor')
+  if ok then
+    ok, err = herdr.call('pane', 'run', pane_id, 'nvim')
   end
-  local ok, _, err = run { 'sh', script, path }
   if not ok then
     notify(err, vim.log.levels.ERROR)
+  end
+end
+
+-- for a checkout `worktree open` does not know: git names a submodule's git dir, not its folder
+local function open_directory(path)
+  local real = vim.uv.fs_realpath(path) or path
+  local result = herdr.call('pane', 'list')
+  for _, pane in ipairs(result and result.panes or {}) do
+    if pane.cwd == real then
+      local ok, err = herdr.call('workspace', 'focus', pane.workspace_id)
+      return ok and { already_open = true, workspace = { workspace_id = pane.workspace_id } }, err
+    end
+  end
+  return herdr.call('workspace', 'create', '--cwd', path, '--focus')
+end
+
+local function open_workspace(path, main)
+  if vim.env.HERDR_ENV ~= '1' then
+    notify('Not in herdr, open nvim in ' .. path, vim.log.levels.WARN)
+    return
+  end
+  local opened, err = herdr.call('worktree', 'open', '--cwd', main, '--path', path, '--focus')
+  if not opened and err:find 'worktree_not_found' then
+    opened, err = open_directory(path)
+  end
+  if not opened then
+    notify(err, vim.log.levels.ERROR)
+    return
+  end
+  local id = opened.workspace.workspace_id
+  if not opened.already_open then
+    start_nvim(opened.root_pane.tab_id, opened.root_pane.pane_id)
+  elseif not herdr.tab(id, 'editor') then
+    local created, create_err = herdr.call('tab', 'create', '--workspace', id, '--cwd', path, '--label', 'editor', '--focus')
+    if not created then
+      notify(create_err, vim.log.levels.ERROR)
+      return
+    end
+    start_nvim(created.tab.tab_id, created.root_pane.pane_id)
   end
 end
 
@@ -57,7 +95,7 @@ local function has_unsaved(top)
   for _, buf in ipairs(vim.api.nvim_list_bufs()) do
     if vim.bo[buf].modified and vim.bo[buf].buftype == '' then
       local name = vim.api.nvim_buf_get_name(buf)
-      if vim.startswith(vim.uv.fs_realpath(name) or name, top .. '/') then
+      if vim.startswith(vim.fs.normalize(vim.uv.fs_realpath(name) or name), top .. '/') then
         return true
       end
     end
@@ -116,7 +154,7 @@ end
 local function new_worktree(name, by_branch, main)
   if by_branch[name] then
     if not by_branch[name].current then
-      open_workspace(by_branch[name].path)
+      open_workspace(by_branch[name].path, main)
     end
     return
   end
@@ -132,7 +170,7 @@ local function new_worktree(name, by_branch, main)
     return
   end
   notify('Created worktree ' .. path)
-  open_workspace(path)
+  open_workspace(path, main)
 end
 
 -- a dropdown sitting on the statusline, at the left edge
@@ -195,7 +233,7 @@ local function repo()
 end
 
 local function pick_branch()
-  local top, items = repo()
+  local top, items, _, main = repo()
   if not top then
     return
   end
@@ -223,7 +261,7 @@ local function pick_branch()
       elseif item.current then
         return
       elseif item.path then
-        open_workspace(item.path)
+        open_workspace(item.path, main)
       elseif has_unsaved(top) then
         notify('Save or discard the modified buffers first', vim.log.levels.WARN)
       else
@@ -266,7 +304,7 @@ local function pick_worktree()
       if not item then
         create(opts)
       elseif not item.current then
-        open_workspace(item.path)
+        open_workspace(item.path, main)
       end
     end,
     ['ctrl-a'] = function(_, opts)

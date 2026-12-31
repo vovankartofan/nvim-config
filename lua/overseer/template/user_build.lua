@@ -9,15 +9,15 @@ local function components()
   return { { 'on_output_quickfix', open_on_exit = 'failure', items_only = true }, 'default' }
 end
 
+-- no `sh`: it is not there on Windows
 local function cmake_commands(root)
   local bdir = require('plugins.tasks').cmake_build_dir(root)
+  local configure = { 'cmake', '-S', root, '-B', bdir, '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON' }
+  -- always configures first: a restarted task reuses this command, even after the build dir is deleted.
+  -- A string runs in nvim's shell, and `&&` works in both sh and cmd.exe.
   local R, B = vim.fn.shellescape(root), vim.fn.shellescape(bdir)
-  local configure = ('cmake -S %s -B %s -DCMAKE_EXPORT_COMPILE_COMMANDS=ON'):format(R, B)
-  return {
-    configure = configure,
-    build = ('{ test -f %s || %s; } && cmake --build %s'):format(vim.fn.shellescape(bdir .. '/CMakeCache.txt'), configure, B),
-    clean = ('cmake --build %s --target clean'):format(B),
-  }
+  local build = ('cmake -S %s -B %s -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && cmake --build %s'):format(R, B, B)
+  return { configure = configure, build = build, clean = { 'cmake', '--build', bdir, '--target', 'clean' } }
 end
 
 local function cmake_task(name, tags, root, kind)
@@ -25,7 +25,7 @@ local function cmake_task(name, tags, root, kind)
     name = name,
     tags = tags,
     builder = function()
-      return { cmd = { 'sh', '-c', cmake_commands(root)[kind] }, cwd = root, components = components() }
+      return { cmd = cmake_commands(root)[kind], cwd = root, components = components() }
     end,
   }
 end

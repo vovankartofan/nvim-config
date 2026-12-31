@@ -50,7 +50,8 @@ function M.close_special_windows()
 end
 
 function M.path()
-  return vim.fn.stdpath 'state' .. '/sessions/' .. vim.fn.getcwd():gsub('/', '%%') .. '.vim'
+  local sep = vim.fn.has 'win32' == 1 and '[\\/:]' or '/'
+  return vim.fn.stdpath 'state' .. '/sessions/' .. vim.fn.getcwd():gsub(sep, '%%') .. '.vim'
 end
 
 function M.enabled()

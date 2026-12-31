@@ -4,13 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A personal, minimal Neovim config for Neovim 0.12+, built on 0.12 built-ins (`vim.pack`, `vim.lsp.config`/`vim.lsp.enable`, built-in completion and snippets, built-in `gc` comments). Editing is Vim-modal with VS Code-style Alt/Ctrl/F-key shortcuts on top, and the workflow centres on Claude Code running in its own tmux window next to nvim (claudecode.nvim).
+A personal, minimal Neovim config for Neovim 0.12+, built on 0.12 built-ins (`vim.pack`, `vim.lsp.config`/`vim.lsp.enable`, built-in completion and snippets, built-in `gc` comments). Editing is Vim-modal with VS Code-style Alt/Ctrl/F-key shortcuts on top, and the workflow centres on Claude Code running in its own herdr tab next to nvim (claudecode.nvim).
 
 ## Commands
 
 The one check is `nvim -l tests/diffwrap.lua` (2-3 min): run it after changing `lua/plugins/diffwrap.lua` or `lua/plugins/changes.lua` or updating codediff or review.nvim. Validate other changes by loading Neovim:
 
-- Start the workspace: `tmux/workspace.sh [dir]` creates or reattaches the project's tmux session.
+- Check the herdr wiring against a fake herdr (after changing `plugins/agent.lua` or `config/herdr.lua`): `nvim --headless -c 'lua dofile("tests/herdr.lua")' -c qa` prints `herdr ok`.
 - Format Lua: `stylua .` (check only: `stylua --check .`). Settings in `.stylua.toml`: 2-space indent, 160 col, single quotes, no call parentheses (`require 'x'`, `setup {}`).
 - Smoke-test startup headlessly: `nvim --headless '+qa'`. It must print nothing.
 - Smoke-test a language: `nvim --headless some.ts '+sleep 8' '+messages' '+qa!'`. It must print no `E…` errors and no `deprecated` text.
@@ -19,16 +19,17 @@ The one check is `nvim -l tests/diffwrap.lua` (2-3 min): run it after changing `
 - Bootstrap a new machine (after the first `nvim` start installs the plugins):
   - `nvim --headless -c "lua vim.cmd('MasonInstall ' .. table.concat(require('config.tools').mason_packages, ' '))" -c qa`
   - `nvim --headless -c "lua require('nvim-treesitter').install(require('config.tools').parsers):wait(300000)" -c qa`
-- External tools (Homebrew): `rg`, `fd`, `fzf`, `lazygit`, `stylua`, `tree-sitter-cli`, `tmux`, and `claude` on PATH.
-- Test a worktree copy in `~/.config/nvim.worktrees/<name>` (plain `nvim` loads the main checkout), from a plain terminal tab that is not inside tmux:
+- External tools (Homebrew): `rg`, `fd`, `fzf`, `lazygit`, `stylua`, `tree-sitter-cli`, `herdr`, and `claude` on PATH.
+- Test a worktree copy in `~/.config/nvim.worktrees/<name>` (plain `nvim` loads the main checkout), from a plain terminal tab that is not inside herdr:
 
   ```sh
   export NVIM_APPNAME=nvim.worktrees/<name>
-  export TMUX_TMPDIR=$(mktemp -d)
-  cd <some project> && ~/.config/nvim.worktrees/<name>/tmux/workspace.sh
+  herdr --session nvim-test   # then run `nvim` in the pane
   # teardown, same shell, after detaching
-  tmux kill-server; rm -rf ~/.local/state/nvim.worktrees
+  herdr session stop nvim-test; herdr session delete nvim-test; rm -rf ~/.local/state/nvim.worktrees
   ```
+
+  `Alt+J` still runs the `toggle.lua` named in herdr's `config.toml`, i.e. the main checkout's.
 
 ## Architecture
 
@@ -43,13 +44,14 @@ Cross-file wiring worth knowing:
 
 - **LSP** (`plugins/lsp.lua`): mason installs binaries only (no mason-lspconfig). Servers are enabled explicitly with `vim.lsp.enable{…}` and use nvim-lspconfig's `lsp/*.lua` configs. `ts_ls` drops 5 exact diagnostic messages (`ts_filtered_messages`). `lua_ls` gets the nvim runtime library in `on_init`. Completion is built-in (`'autocomplete'`, `'complete'` with `o`, `vim.lsp.completion.enable` on attach); `<Tab>`/`<S-Tab>` move through the menu or jump snippet fields, `<CR>` accepts only a selected item and otherwise falls through to mini.pairs.
 - **Formatting** is conform only (`plugins/format.lua`), with format-on-save and an LSP fallback.
-- **Auto-reload** (`config/autocmds.lua`): a 1 s `vim.uv` timer plus `FocusGained`/`BufEnter`/`WinEnter`/`TermLeave`/`CursorHold` run `checktime`, because Claude edits files while nvim stays visible or in the background; tmux `focus-events` gives `FocusGained` on window switches. neo-tree uses the libuv file watcher.
-- **Agent** (`plugins/agent.lua` + `tmux/tmux.conf`): claudecode.nvim with a custom terminal provider.
-  - The provider runs `tmux new-window -n claude` with the plugin's env; outside tmux the provider is `'none'`.
-  - nvim creates the window at `VimEnter` (no file args, not nested). After an nvim restart, run `/ide` in Claude.
-  - Diff open/close switches tmux windows (manual permission mode only; auto mode shows no IDE diffs).
-  - Diagnostics are pasted with `tmux paste-buffer` (`+` register outside tmux or with no `claude` window).
-  - `tmux/tmux.conf` holds the `M-j` binding.
+- **Auto-reload** (`config/autocmds.lua`): a 1 s `vim.uv` timer plus `FocusGained`/`BufEnter`/`WinEnter`/`TermLeave`/`CursorHold` run `checktime`, because Claude edits files while nvim stays visible or in the background; herdr panes get `FocusGained` on tab switch. neo-tree uses the libuv file watcher.
+- **Agent** (`plugins/agent.lua`, `config/herdr.lua`, `herdr/toggle.lua`): claudecode.nvim with a custom terminal provider.
+  - `config/herdr.lua` is the only herdr CLI wrapper. It requires nothing, because `toggle.lua` loads it with `nvim -l`.
+  - The provider creates a herdr tab `claude` with the plugin's env and runs Claude in its shell; outside herdr the provider is `'none'`.
+  - nvim creates the tab at `VimEnter` (no file args, not nested) and names its own tab `editor`. A leftover `claude` tab is never recreated. After an nvim restart, run `/ide` in Claude.
+  - Diff open/close switches herdr tabs, only while the workspace is focused, because `tab focus` would switch workspaces (manual permission mode only; auto mode shows no IDE diffs).
+  - Diagnostics are sent with `pane send-text` as a bracketed paste, only to a pane herdr detects as `claude`; otherwise they go to the `+` register.
+  - `Alt+J` is a herdr `[[keys.command]]` running `herdr/toggle.lua` (see README).
 - **User review** (`plugins/review.lua`): review.nvim on codediff, plus snapshot, submit and replies of our own. The `amc-handle-user-review` skill reads the file it writes.
   - The diff compares two commits. The snapshot is a hidden commit of all current files (ignored files and `docs/work-items/` left out), built in a copy of the index. Refs: `refs/user-review/<checkout>/pending/{base,snapshot}` until submitted, then `.../<n>`.
   - The file is `docs/work-items/<slug>/user-review-<n>.md` in the outer checkout. Format-on-save is off for it.
@@ -66,12 +68,12 @@ Cross-file wiring worth knowing:
 - **Build tasks** (`plugins/tasks.lua`): overseer. `<M-B>` runs `run_task{ tags = {'BUILD'} }` (a picker appears when several BUILD templates match, e.g. tasks.json plus CMake). The CMake build dir is, in order: `vim.g.cmake_build_dir` from the project's `.nvim.lua` (`'exrc'` is on; run `:trust` once), `cmake.buildDirectory` from `.vscode/settings.json`, then `build/`.
 - **Debugging** (`plugins/debug.lua`): nvim-dap with hand-defined adapters (codelldb/lldb, pwa-node/node, python/debugpy, bash) from Mason binaries, and nvim-dap-view. `dap.continue()` reads `.vscode/launch.json` itself on every start. Starting a session closes neo-tree.
 - **Git review** (`plugins/git.lua`): gitsigns hunks and inline current-line blame (on by default), codediff.nvim for working-tree diffs (downloads a prebuilt library on first use), lazygit in a floating terminal that runs `checktime` on exit.
-- **Branches** (`plugins/branch.lua`): statusline branch read from `HEAD`, separate branch and worktree dropdowns on fzf-lua; a worktree opens in its own tmux session through `tmux/workspace.sh`; new worktrees go to `<repo>.worktrees/<name>`.
+- **Branches** (`plugins/branch.lua`): statusline branch read from `HEAD`, separate branch and worktree dropdowns on fzf-lua; a worktree opens as its own herdr workspace (`herdr worktree open`) with nvim in a tab `editor`; new worktrees go to `<repo>.worktrees/<name>`.
 - **UI** (`plugins/ui.lua`): catppuccin frappe, mini.nvim (icons with the nvim-web-devicons mock, statusline, clue, ai, surround, pairs, bufremove), and bufferline.nvim as a buffer tabline (catppuccin theme; closes through mini.bufremove; `custom_filter` hides terminals and the neo-tree/dap-view/codediff buffers). Leader groups are registered in the mini.clue `clues` list; add one there when introducing a new `<leader>` prefix.
 
 ## Keymaps
 
-Leader is `<Space>`. Alt keys need the Option key sent as Alt (see README). `M-j` is a tmux binding. In the Claude window Alt+B/D/F/M/O/P/T/V/Y belong to Claude.
+Leader is `<Space>`. Alt keys need the Option key sent as Alt (see README). `M-j` is a herdr binding. In the Claude tab Alt+B/D/F/M/O/P/T/V/Y belong to Claude.
 
 | Key | Action |
 |-----|--------|
@@ -80,7 +82,7 @@ Leader is `<Space>`. Alt keys need the Option key sent as Alt (see README). `M-j
 | `<C-/>` | toggle comment (built-in `gc`) |
 | `<M-b>`, `<leader>e` | toggle neo-tree (winbar tabs: Files / Git; in Git, `D` opens a side-by-side CodeDiff of the file vs HEAD) |
 | `<M-w>` | close editor (`config/bufclose.lua`: keeps the layout; closes a codediff tab) |
-| `<M-j>` | tmux: switch editor / Claude window |
+| `<M-j>` | herdr: switch editor / Claude tab |
 | `<S-h>` / `<S-l>`, `[b` / `]b` | previous / next buffer in the tabline |
 | `<M-B>`, `<leader>tb` | run the build task |
 | `<F2>` / `<F12>`, `gd` | LSP rename / go to definition |
